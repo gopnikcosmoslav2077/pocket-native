@@ -85,12 +85,10 @@ into `assets/fonts/menu.font` by `tools/bake_font.py`.
 
 ## Android launcher fonts
 
-The Android app's launcher uses [IBM Plex Sans](https://github.com/IBM/plex),
-Copyright 2017 IBM Corp. with Reserved Font Name "Plex",
-[Barlow Semi Condensed](https://fonts.google.com/specimen/Barlow+Semi+Condensed),
-Copyright 2017 The Barlow Project Authors, and
-[JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono), Copyright
-2020 The JetBrains Mono Project Authors, all under the SIL Open Font License
+The Android app's launcher uses [Anybody](https://github.com/Etcetera-Type-Co/Anybody),
+Copyright 2020 The Anybody Project Authors, and
+[Archivo](https://github.com/Omnibus-Type/Archivo), Copyright 2020 The Archivo
+Project Authors, both under the SIL Open Font License
 1.1 ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)). Their Latin and Latin
 Extended letters are in `android/app/res/font`.
 

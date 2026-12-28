@@ -12,9 +12,10 @@ import android.view.View;
  */
 final class Deck extends View {
     /** how long a change takes, in milliseconds. */
-    private static final int MOVE = 240;
+    static final int MOVE = 260;
 
     private final Scene scene;
+    private final Flood flood;
     private final float density;
     private Scene.Model now, before;
     private long changed;
@@ -25,15 +26,20 @@ final class Deck extends View {
         super(context);
         Theme.load(context);
         density = context.getResources().getDisplayMetrics().density;
-        scene = new Scene(Theme.reading(), Theme.strong(), Theme.heading(), Theme.data());
-        setBackgroundColor(Theme.PANEL);
+        scene = new Scene(Flood.reading, Flood.strong, Flood.middle, Flood.strong, density);
+        flood = new Flood(density);
     }
 
     /** the picture asked for, moved to from the one shown. */
     void show(Scene.Model model) {
         long time = SystemClock.uptimeMillis();
-        if (next == 0 && way != 0 && time - changed < TabBar.SLIDE) {
+        boolean same = now != null && now.kind.equals(model.kind) && now.title.equals(model.title) && now.poster == model.poster && next == 0;
+        if (way != 0 && next == 0 && time - changed < Parts.Tabs.SLIDE || same && isPicture(model) && time - changed < MOVE) {
             // on its way in: it goes on, as it is now
+            now = model;
+        } else if (same && isPicture(model)) {
+            // the same game, its picture ready or a word changed: nothing to move
+            before = null;
             now = model;
         } else {
             before = now;
@@ -52,6 +58,26 @@ final class Deck extends View {
         next = from;
     }
 
+    /** whether it's a game's poster, printed on the cloth: the weave goes over it. */
+    private static boolean isPicture(Scene.Model m) {
+        return "games".equals(m.kind) || "game".equals(m.kind) || "rom".equals(m.kind) || "built".equals(m.kind) || "building".equals(m.kind);
+    }
+
+    private void paint(Canvas canvas, Scene.Model model, Scene.Model was, float mix) {
+        int[] at = Parts.spot(this);
+        canvas.drawColor(Theme.BG);
+        if (!isPicture(model)) {
+            flood.denim(canvas, at[0], at[1], getWidth(), getHeight());
+        }
+        canvas.save();
+        canvas.scale(density, density);
+        scene.draw(canvas, model, was, mix, getWidth() / density, getHeight() / density);
+        canvas.restore();
+        if (isPicture(model)) {
+            flood.denim(canvas, at[0], at[1], getWidth(), getHeight());
+        }
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -59,31 +85,31 @@ final class Deck extends View {
             return;
         }
         long time = SystemClock.uptimeMillis();
-        float along = Math.min(1, (time - changed) / (float) (way != 0 ? TabBar.SLIDE : MOVE)), mix = 1 - (1 - along) * (1 - along) * (1 - along);
+        float along = Math.min(1, (time - changed) / (float) (way != 0 ? Parts.Tabs.SLIDE : MOVE)), mix = 1 - (1 - along) * (1 - along) * (1 - along);
         if (now.since > 0) {
             now.seconds = (time - now.since) / 1000;
             now.phase = time % 1200 / 1200f;
         }
-        canvas.save();
-        canvas.scale(density, density);
-        float wide = getWidth() / density, high = getHeight() / density;
-        if (way != 0 && along < 1) {
+        if (way != 0 && along < 1 && before != null) {
+            int wide = getWidth();
             canvas.save();
             canvas.translate(-way * wide * mix, 0);
-            scene.draw(canvas, before, null, 1, wide, high);
+            canvas.clipRect(0, 0, wide, getHeight());
+            paint(canvas, before, null, 1);
             canvas.restore();
+            canvas.save();
             canvas.translate(way * wide * (1 - mix), 0);
-            canvas.clipRect(0, 0, wide, high);
-            scene.draw(canvas, now, null, 1, wide, high);
+            canvas.clipRect(0, 0, wide, getHeight());
+            paint(canvas, now, null, 1);
+            canvas.restore();
         } else {
-            scene.draw(canvas, now, way != 0 ? null : before, mix, wide, high);
+            paint(canvas, now, way != 0 ? null : before, isPicture(now) ? along : mix);
         }
-        canvas.restore();
         if (along < 1) {
             postInvalidateOnAnimation();
         } else if (now.since > 0) {
-            // four times a second: the processor is the build's
-            postInvalidateDelayed(250);
+            // once a second: the processor is the build's
+            postInvalidateDelayed(1000);
         }
     }
 }
