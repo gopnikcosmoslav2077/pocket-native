@@ -524,7 +524,9 @@ public final class Launcher extends Activity {
             focused = found;
             focusedView = on;
             lastCover = on instanceof Parts.Cover ? (Parts.Cover) on : lastCover;
-            updateDeck();
+            if (!turning) {
+                updateDeck();
+            }
         }
     }
 
@@ -973,7 +975,7 @@ public final class Launcher extends Activity {
     private void showTab(int which) {
         int way = Integer.signum(which - tab);
         if (which != tab) {
-            focused = null;
+            newPage();
         }
         tab = which;
         tabs.open(which, shownPage != null);
@@ -1005,7 +1007,9 @@ public final class Launcher extends Activity {
             page.setVisibility(page == to || page == from ? View.VISIBLE : View.GONE);
         }
         // the D-pad goes along, off a page that's leaving
+        turning = true;
         to.requestFocus();
+        turning = false;
         int wide = body.getWidth();
         if (from == null || wide == 0 || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             if (from != null) {
@@ -2899,6 +2903,8 @@ public final class Launcher extends Activity {
     }
 
     private Parts.Cover lastCover;
+    /** a page is on its way in: the deck follows once, with it. */
+    private boolean turning;
 
     private void noneKey(String key) {
         if ("X".equals(key)) {
@@ -3414,7 +3420,7 @@ public final class Launcher extends Activity {
         }
         if (cia > 0 && !keysFile().isFile()) {
             new Ask(this).setTitle("Console keys needed")
-                    .setMessage(cia + (cia == 1 ? " of these is an encrypted .cia" : " of these are encrypted .cia files") + ", which can't be built without your console's keys. Add them with Keys, or untick those games.")
+                    .setMessage(cia + (cia == 1 ? " of these is an encrypted .cia" : " of these are encrypted .cia files") + ", which can't be built without your console's keys. Add them with Console keys, under the games, or untick those games.")
                     .setPositiveButton("OK", null).show();
             return;
         }
