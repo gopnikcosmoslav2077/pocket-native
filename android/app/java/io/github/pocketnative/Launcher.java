@@ -203,7 +203,14 @@ public final class Launcher extends Activity {
         gamePage = new ScrollView(this);
         body.addView(gamePage);
         buildPage = new ScrollView(this);
-        body.addView(buildPage);
+        buildTab = new LinearLayout(this);
+        buildTab.setOrientation(LinearLayout.VERTICAL);
+        buildTab.addView(buildPage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        buildFooter = new FrameLayout(this);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        footerParams.setMargins(dp(10), dp(4), dp(10), dp(10));
+        buildTab.addView(buildFooter, footerParams);
+        body.addView(buildTab);
         settingsPage = new ScrollView(this);
         body.addView(settingsPage);
         controls.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -212,6 +219,7 @@ public final class Launcher extends Activity {
 
         makeGamesPage(page);
         setContentView(root);
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> focusOn(now));
         showTab(GAMES);
         refresh();
         Intent shortcut = getIntent();
@@ -302,6 +310,7 @@ public final class Launcher extends Activity {
         deck.size(Math.round(metrics.widthPixels / metrics.density), Math.round(metrics.heightPixels / metrics.density));
         arrange();
         updateDeck();
+        redrawForDeck();
     }
 
     /** the other display given back, for a game: the deck back in the launcher. */
@@ -316,6 +325,53 @@ public final class Launcher extends Activity {
         deckHolder.addView(deck.view());
         arrange();
         updateDeck();
+        redrawForDeck();
+    }
+
+    /** the pages again for where the deck now is: their help here, or on it. */
+    private void redrawForDeck() {
+        root.post(() -> {
+            buildClutter();
+            if (tab == SETTINGS) {
+                showSettings(category);
+            } else if (tab == GAMES && shownGame != null) {
+                showGame(shownGame, gamePart);
+            }
+        });
+    }
+
+    /** a touch tells the deck what it's on, as the D-pad does. */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && root != null && deckShown()) {
+            View hit = hit(root, Math.round(event.getRawX()), Math.round(event.getRawY()));
+            if (hit != null) {
+                focusOn(hit);
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    /** the innermost shown view at a point on the screen. */
+    private static View hit(View view, int x, int y) {
+        if (view.getVisibility() != View.VISIBLE) {
+            return null;
+        }
+        int[] at = new int[2];
+        view.getLocationOnScreen(at);
+        if (x < at[0] || y < at[1] || x >= at[0] + view.getWidth() || y >= at[1] + view.getHeight()) {
+            return null;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View inside = hit(group.getChildAt(i), x, y);
+                if (inside != null) {
+                    return inside;
+                }
+            }
+        }
+        return view;
     }
 
     @Override
@@ -324,60 +380,230 @@ public final class Launcher extends Activity {
         hideDeckScreen();
     }
 
-    /** what the deck shows for the tab: the game chosen or open, Build's state, Settings'. */
-    private void updateDeck() {
-        if (deck == null) {
+    /**
+     * the whole story of a control, told on the deck when the D-pad lands on it
+     * or it's touched: its name and what it does. Kept off the controls while
+     * the deck shows, so they're only names and values.
+     */
+    private final java.util.WeakHashMap<View, String[]> details = new java.util.WeakHashMap<>();
+    /** what the D-pad is on, as details has it; null for nothing told. */
+    private String[] focused;
+    /** the open page's settings and their values, for the deck's list; the one focused lit. */
+    private final List<String[]> pageFacts = new ArrayList<>();
+    /** the last time the deck followed a build's progress, so that it isn't redrawn for every step. */
+    private long deckDrawn;
+
+    /** a control's story, for the deck. */
+    private <T extends View> T describe(T view, String title, String text) {
+        if (text != null && !text.isEmpty()) {
+            details.put(view, new String[] {title, text});
+        }
+        return view;
+    }
+
+    /** whether the deck is up to tell what the controls don't. */
+    private boolean deckShown() {
+        return deckScreen != null || (deckHolder.getVisibility() == View.VISIBLE && root.getOrientation() == LinearLayout.HORIZONTAL);
+    }
+
+    /** the D-pad moved, or a control was touched: the deck tells what it's on. */
+    private void focusOn(View view) {
+        String[] found = null;
+        for (View at = view; at != null && found == null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
+            found = details.get(at);
+        }
+        if (found == null && view != null && !(view instanceof GridView)) {
             return;
+        }
+        if (!java.util.Arrays.equals(found, focused)) {
+            focused = found;
+            updateDeck();
+        }
+    }
+
+    /** a page opened: nothing on it told yet, its values gathered again. */
+    private void newPage() {
+        focused = null;
+        pageFacts.clear();
+    }
+
+    /** a setting's value as the deck lists it. */
+    private void putFact(String name, String value) {
+        for (String[] fact : pageFacts) {
+            if (fact[0].equals(name)) {
+                fact[1] = value;
+                return;
+            }
+        }
+        pageFacts.add(new String[] {name, value});
+    }
+
+    /** when a game was last played: when its log was last written. */
+    private String lastPlayed(File game) {
+        long at = new File(Folders.saves(Folders.root(game), game.getName()), "log.txt").lastModified();
+        if (at == 0) {
+            return "Never";
+        }
+        long days = (System.currentTimeMillis() - at) / 86_400_000L;
+        return days < 1 ? "Today" : days < 2 ? "Yesterday" : days < 30 ? days + " days ago" : days < 365 ? days / 30 + " mo ago" : days / 365 + " yr ago";
+    }
+
+    /** the storage a file is on, as Android names it. */
+    private String storageOf(File file) {
+        try {
+            android.os.storage.StorageVolume volume = getSystemService(android.os.storage.StorageManager.class).getStorageVolume(file);
+            return volume == null ? "This device" : volume.isPrimary() ? "Internal" : volume.getDescription(this);
+        } catch (RuntimeException error) {
+            return "This device";
+        }
+    }
+
+    /** a game's own figures: what's added to it and when it was played. */
+    private void gameStats(Deck.Content c, File game) {
+        int on = 0, all = 0;
+        try {
+            for (Cheats.Cheat cheat : cheats(game).list) {
+                all++;
+                on += cheat.enabled ? 1 : 0;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // none to count
+        }
+        File[] mods = mods(game).listFiles((java.io.FileFilter) folder -> folder.isDirectory() && !folder.getName().startsWith("."));
+        int modsOn = 0;
+        for (File mod : mods == null ? new File[0] : mods) {
+            modsOn += new File(mod, "off").exists() ? 0 : 1;
+        }
+        String none = String.valueOf(Theme.QUIET);
+        c.stats.add(new String[] {"Last played", lastPlayed(game)});
+        c.stats.add(all == 0 ? new String[] {"Cheats", "None", none} : new String[] {"Cheats", on + " of " + all});
+        c.stats.add(textures(game).isDirectory() ? new String[] {"Textures", "On", String.valueOf(Theme.OK)} : new String[] {"Textures", "None", none});
+        c.stats.add(mods == null || mods.length == 0 ? new String[] {"Mods", "None", none} : new String[] {"Mods", modsOn + " of " + mods.length});
+    }
+
+    private void updateDeck() {
+        if (deck != null) {
+            deck.show(deckContent());
+            deckDrawn = android.os.SystemClock.uptimeMillis();
+        }
+    }
+
+    /**
+     * what the deck shows for the tab. Games: the game chosen or open, its
+     * figures. Build: what the folder holds and what's ticked, or the build
+     * going on. Settings: every value on the page. And on each, the whole of
+     * what the D-pad is on.
+     */
+    private Deck.Content deckContent() {
+        Deck.Content c = new Deck.Content();
+        if (focused != null) {
+            c.focusTitle = focused[0];
+            c.focusText = focused[1];
+            c.lit = focused[0];
         }
         if (tab == GAMES) {
             File game = shownGame != null ? shownGame : chosen;
+            c.game = true;
+            c.kicker = shownGame != null ? "Game options" : games.size() > 1 ? (games.size() - 1) + (games.size() == 2 ? " game" : " games") : "";
             if (game == null) {
-                deck.game("Nothing in the pocket yet", null, null, emptyText);
+                c.title = "Nothing in the pocket yet";
+                c.text = emptyText;
+            } else if (downloadPlay(game)) {
+                c.title = name(game);
+                c.icon = BitmapFactory.decodeFile(new File(game, "icon.png").getPath());
+                c.text = "Plays games a nearby 3DS shares, as Download Play does on one. The games it gets are kept, and come back here once they're done.";
             } else {
                 String with = builtWith(game);
-                deck.game(name(game), downloadPlay(game) ? "Games shared from a nearby 3DS"
-                        : game.getName() + "  \u00B7  " + (with.isEmpty() ? "built with a version not known" : "built " + with),
-                        BitmapFactory.decodeFile(new File(game, "icon.png").getPath()), null);
+                c.title = name(game);
+                c.icon = BitmapFactory.decodeFile(new File(game, "icon.png").getPath());
+                c.line = game.getName() + "  \u00B7  " + (with.isEmpty() ? "built with a version not known" : "built " + with) + "  \u00B7  " + storageOf(game);
+                gameStats(c, game);
             }
-            deck.hints(shownGame == null ? new String[] {"*A=Play", "Y=Options", "L R=Tab"} : new String[] {"*A=Play", "B=Back", "L R=Tab"});
+            c.hints = shownGame == null ? new String[] {"*A=Play", "Y=Options", "L R=Tab"} : new String[] {"*A=Choose", "B=Back", "L R=Tab"};
         } else if (tab == BUILD) {
-            List<String[]> facts = new ArrayList<>();
-            String folder = prefs().getString("build_folder", null);
-            if (folder != null) {
-                String name = DocumentsContract.getTreeDocumentId(Uri.parse(folder));
-                facts.add(new String[] {"Folder", name.substring(name.lastIndexOf(':') + 1)});
+            c.kicker = "Build";
+            c.hints = new String[] {"*START=Build", "A=Tick", "L R=Tab"};
+            if (currentLabel != null && (building || progressBox.getVisibility() == View.VISIBLE)) {
+                c.title = building ? "Building" : "Build done";
+                c.text = noteLabel.getText().toString();
+                c.bars.add(new Object[] {currentLabel.getText().toString(), currentBar.isIndeterminate() ? -1 : currentBar.getProgress(),
+                        currentBar.isIndeterminate() ? "" : currentBar.getProgress() / 10 + "%"});
+                if (totalBar.getVisibility() == View.VISIBLE && totalLabel.length() > 0) {
+                    c.bars.add(new Object[] {totalLabel.getText().toString(), totalBar.getProgress(), totalBar.getProgress() / 10 + "%"});
+                }
+                if (buildTime.getVisibility() == View.VISIBLE) {
+                    long seconds = (android.os.SystemClock.elapsedRealtime() - buildTime.getBase()) / 1000;
+                    c.facts.add(new String[] {"Time", building ? String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60) : buildTime.getText().toString().replace("Time: ", "")});
+                }
+                if (failuresLabel.length() > 0 && focused == null) {
+                    c.focusTitle = "Didn't build";
+                    c.focusText = failuresLabel.getText().toString().trim();
+                }
+            } else {
+                c.title = updating ? "Build again" : "Build games";
+                c.text = updating ? "Your games, built again with this version for its fixes and what each learned while you played. Saves stay."
+                        : "Turns your own 3DS games into ones that run natively here. It goes on in the background.";
             }
-            facts.add(keysFile().isFile() ? new String[] {"Console keys", "added", String.valueOf(Theme.OK)}
-                    : new String[] {"Console keys", "none", String.valueOf(Theme.QUIET)});
-            facts.add(new String[] {"Threads", String.valueOf(buildJobs)});
-            deck.page("Build", "Build games", "Turns your own 3DS games into ones that run natively on this device. It keeps going in the background, and the notification shows how far it is.", facts);
-            deck.hints("*A=Choose", "L R=Tab");
+            long ticked = romChecks.stream().filter(CheckBox::isChecked).count();
+            if (!updating) {
+                String folder = prefs().getString("build_folder", null);
+                String name = folder == null ? "None chosen" : DocumentsContract.getTreeDocumentId(Uri.parse(folder));
+                c.facts.add(new String[] {"Folder", name.substring(name.lastIndexOf(':') + 1)});
+                c.facts.add(new String[] {"Found", foundRoms.size() + (foundRoms.size() == 1 ? " game" : " games")});
+            }
+            c.facts.add(new String[] {"Ticked", String.valueOf(ticked), String.valueOf(ticked > 0 ? Theme.LIT : Theme.QUIET)});
+            c.facts.add(keysFile().isFile() ? new String[] {"Console keys", "Added", String.valueOf(Theme.OK)}
+                    : new String[] {"Console keys", "None", String.valueOf(Theme.QUIET)});
+            c.facts.add(new String[] {"Precache", prefs().getBoolean("build_precache", true) ? "On" : "Off"});
+            c.facts.add(new String[] {"Threads", String.valueOf(buildJobs)});
         } else {
-            List<String[]> facts = new ArrayList<>();
-            facts.add(new String[] {"Version", version()});
-            if (updateOut != null) {
-                facts.add(new String[] {"Newest", updateOut, String.valueOf(Theme.SIGNAL)});
-            }
-            String about = "Display, controls and where games are kept. What's set here goes for every game; a game's own settings are on its page.";
+            c.kicker = category == null ? "Settings" : "Settings \u203A " + category;
+            c.hints = new String[] {"*A=Choose", "B=Back", "L R=Tab"};
+            c.title = category == null ? "Settings" : category;
             for (Category each : categories()) {
                 if (each.name.equals(category)) {
-                    about = each.about + ".";
+                    c.text = each.about + ".";
                 }
             }
-            deck.page("Settings", category == null ? "Settings" : category, about, facts);
-            deck.hints("*A=Open", "B=Back", "L R=Tab");
+            if (category == null) {
+                c.text = "What's set here goes for every game. A game's own settings are on its page: Y on the games.";
+                c.facts.add(new String[] {"Version", version()});
+                if (updateOut != null) {
+                    c.facts.add(new String[] {"Newest", updateOut + ", Update in the bar", String.valueOf(Theme.SIGNAL)});
+                }
+                c.facts.add(new String[] {"Orientation", cap(prefs().getString("orientation", "auto"))});
+                c.facts.add(new String[] {"Aspect ratio", setting("aspect", "\"Original\"").replace("\"", "")});
+                c.facts.add(new String[] {"Resolution", setting("resolution", "1.0").startsWith("1.0") ? "Native" : setting("resolution", "1.0") + "x"});
+                c.facts.add(new String[] {"Smooth scaling", "false".equals(setting("smooth", "true")) ? "Off" : "On"});
+                c.facts.add(new String[] {"Screens", oneScreen().exists() ? "Both on one" : "Bottom on the second"});
+                c.facts.add(new String[] {"Touch controls", "false".equals(setting("touch_controls", "true")) ? "Off" : "On"});
+                c.facts.add(new String[] {"Games", String.valueOf(Math.max(0, games.size() - 1))});
+            } else {
+                c.facts.addAll(pageFacts);
+            }
         }
+        if (tab == GAMES && shownGame != null) {
+            c.facts.addAll(pageFacts);
+        }
+        return c;
+    }
+
+    private static String cap(String word) {
+        return word.isEmpty() ? word : Character.toUpperCase(word.charAt(0)) + word.substring(1);
     }
 
     /** a bar's page shown, the others hidden, its button lit. */
     private void showTab(int which) {
+        if (which != tab) {
+            focused = null;
+        }
         tab = which;
         for (int i = 0; i < tabs.length; i++) {
             tabs[i].setSelected(i == which);
         }
         gamesPage.setVisibility(which == GAMES && shownGame == null ? View.VISIBLE : View.GONE);
         gamePage.setVisibility(which == GAMES && shownGame != null ? View.VISIBLE : View.GONE);
-        buildPage.setVisibility(which == BUILD ? View.VISIBLE : View.GONE);
+        buildTab.setVisibility(which == BUILD ? View.VISIBLE : View.GONE);
         settingsPage.setVisibility(which == SETTINGS ? View.VISIBLE : View.GONE);
         arrange();
         updateDeck();
@@ -650,6 +876,12 @@ public final class Launcher extends Activity {
             } else if (at >= 0) {
                 choose(games.get(at));
                 play(chosen);
+            }
+            return true;
+        }
+        if (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START && tab == BUILD && startButton != null) {
+            if (startButton.isEnabled()) {
+                startButton.performClick();
             }
             return true;
         }
@@ -990,7 +1222,7 @@ public final class Launcher extends Activity {
 
     private void refresh() {
         if (keysLabel != null) {
-            keysLabel.setText(keysFile().isFile() ? "Console keys: added" : "Console keys: none, needed only for encrypted games");
+            keysLabel.setText(keysFile().isFile() ? "Added" : "None, needed only for encrypted games");
         }
         // the list made once the games from before 0.7.0 are laid out anew
         if (laying || !allLaidOut()) {
@@ -1250,6 +1482,7 @@ public final class Launcher extends Activity {
         int y = tab == GAMES && game.equals(shownGame) && java.util.Objects.equals(part, gamePart) ? gamePage.getScrollY() : 0;
         shownGame = game;
         gamePart = part;
+        newPage();
         showTab(GAMES);
         LinearLayout page = page();
         if ("advanced".equals(part)) {
@@ -1261,8 +1494,10 @@ public final class Launcher extends Activity {
         } else {
             firstPage(page, game);
         }
+        tellOnDeck(page);
         gamePage.removeAllViews();
         gamePage.addView(page);
+        updateDeck();
         gamePage.post(() -> gamePage.scrollTo(0, y));
     }
 
@@ -2234,6 +2469,8 @@ public final class Launcher extends Activity {
         name.setText(title);
         line.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         int[] now = {chosen >= 0 && chosen < labels.length ? chosen : -1};
+        putFact(title, now[0] < 0 ? "Automatic" : labels[now[0]]);
+        describe(section, title, help);
         Button value = button(now[0] < 0 ? "Automatic" : labels[now[0]], null);
         value.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(title)
                 .setSingleChoiceItems(labels, now[0], (dialog, which) -> {
@@ -2241,11 +2478,13 @@ public final class Launcher extends Activity {
                     now[0] = which;
                     value.setText(labels[which]);
                     pick.picked(which);
+                    putFact(title, labels[which]);
+                    updateDeck();
                 })
                 .show());
         line.addView(value, new LinearLayout.LayoutParams(dp(168), dp(56)));
         section.addView(line);
-        if (!help.isEmpty()) {
+        if (!help.isEmpty() && !deckShown()) {
             TextView about = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
             about.setText(help);
             section.addView(about);
@@ -2303,7 +2542,11 @@ public final class Launcher extends Activity {
     private final List<File> rebuilding = new ArrayList<>();
     private Button updateButton;
     private ProgressBar currentBar, totalBar;
-    private Button folderButton, selectAll, startButton;
+    private Button folderButton, selectAll;
+    /** the build tab: its page, and Build pinned under it. */
+    private LinearLayout buildTab, startButton, sourceBox, progressHolder;
+    private FrameLayout buildFooter;
+    private TextView startSub, precacheHelp;
 
     /** the build page. */
     private void buildGames() {
@@ -2326,7 +2569,8 @@ public final class Launcher extends Activity {
             makeBuildPage();
             showList();
         }
-        keysLabel.setText(keysFile().isFile() ? "Console keys: added" : "Console keys: none, needed only for encrypted games");
+        keysLabel.setText(keysFile().isFile() ? "Added" : "None, needed only for encrypted games");
+        buildClutter();
         if (!building && busyBuilding()) {
             currentLabel.setText("Games are building in the background, their progress is in the notification");
             progressBox.setVisibility(View.VISIBLE);
@@ -2364,50 +2608,124 @@ public final class Launcher extends Activity {
         return bar;
     }
 
+    /** a line of where the games come from: what it is, its value, and a button to change it. */
+    private View sourceLine(String what, TextView value, Button change) {
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(6), 0, dp(8), 0);
+        TextView label = Theme.mono(new TextView(this), Theme.LABEL, Theme.QUIET, true);
+        label.setText(what);
+        words.addView(label);
+        value.setPadding(0, dp(1), 0, 0);
+        value.setMaxLines(2);
+        value.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(value);
+        line.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        line.addView(change, new LinearLayout.LayoutParams(dp(112), dp(52)));
+        line.setPadding(0, dp(4), 0, dp(4));
+        return line;
+    }
+
+    /** the long help and the progress here only while the deck isn't up to show them. */
+    private void buildClutter() {
+        if (listHelp == null) {
+            return;
+        }
+        boolean shown = deckShown();
+        listHelp.setVisibility(shown || updating ? View.GONE : View.VISIBLE);
+        precacheHelp.setVisibility(shown ? View.GONE : View.VISIBLE);
+        progressHolder.setVisibility(shown ? View.GONE : View.VISIBLE);
+    }
+
+    /**
+     * the build page: where the games come from, in a few short lines, the
+     * games found to tick, and Build under it all, always in reach. The long
+     * story of each, and the build's progress, go on the deck while it shows.
+     */
     private void makeBuildPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(8), dp(4), dp(8), dp(24));
+        page.setPadding(dp(8), dp(4), dp(8), dp(16));
         LinearLayout title = new LinearLayout(this);
         title.setOrientation(LinearLayout.HORIZONTAL);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.addView(text("Build games", 22, Color.WHITE), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        updateButton = button("Update games", v -> {
+        TextView heading = Theme.wide(new TextView(this), Theme.TITLE_SMALL + 2, true);
+        heading.setText("Build games");
+        heading.setTextColor(Theme.TEXT);
+        heading.setPadding(dp(6), 0, 0, 0);
+        title.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        updateButton = button("Build again", v -> {
             updating = !updating;
             showList();
+            updateDeck();
         });
-        title.addView(updateButton);
+        describe(updateButton, "Build again", "Your games, built again with this version of Pocket Native, for its fixes and with what each learned while you played: the shaders it built and the places it interpreted. Saves stay.");
+        title.addView(updateButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
         page.addView(title);
         listHelp = text("", 15, 0xFFBBBBBB);
         page.addView(listHelp);
-        folderButton = button("Choose a folder", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), BUILD_FOLDER));
-        page.addView(folderButton);
-        folderLabel = text("No folder chosen yet", 15, 0xFFBBBBBB);
-        page.addView(folderLabel);
+
+        // where the games come from: a line each, its value and a button to change it
+        sourceBox = new LinearLayout(this);
+        sourceBox.setOrientation(LinearLayout.VERTICAL);
+        folderLabel = text("No folder chosen yet", 15, Color.WHITE);
+        folderButton = button("Folder", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), BUILD_FOLDER));
+        describe(folderButton, "Folder", "Choose a folder with your 3DS games (.3ds, .cci, .cia, .zcci, .zcia). The folders inside it are searched too.");
+        sourceBox.addView(sourceLine("Games from", folderLabel, folderButton));
+        keysLabel = text("", 15, Color.WHITE);
+        Button keys = button("Keys", v -> startActivityForResult(openable(), PICK_KEYS));
+        describe(keys, "Console keys", "aes_keys.txt from your own 3DS, needed only to build encrypted games. Most dumps aren't.");
+        sourceBox.addView(sourceLine("Console keys", keysLabel, keys));
         CheckBox precache = new CheckBox(this);
         precache.setText("Precache shaders");
         Theme.check(precache, Theme.TEXT, 16);
         precache.setChecked(prefs().getBoolean("build_precache", true));
-        precache.setOnCheckedChangeListener((box, checked) -> prefs().edit().putBoolean("build_precache", checked).apply());
-        page.addView(precache);
-        page.addView(text("Works out the shaders a game's 3D models need, for it to build them the first time it starts instead of while you play. That first start takes longer.", 13, 0xFF999999));
-        keysLabel = text("", 15, 0xFFBBBBBB);
-        page.addView(keysLabel);
-        page.addView(button("Add console keys (aes_keys.txt)", v -> startActivityForResult(openable(), PICK_KEYS)));
+        precache.setOnCheckedChangeListener((box, checked) -> {
+            prefs().edit().putBoolean("build_precache", checked).apply();
+            updateDeck();
+        });
+        describe(precache, "Precache shaders", "Works out the shaders a game's 3D models need, for it to build them the first time it starts instead of while you play. That first start takes longer.");
+        precache.setPadding(dp(4), 0, 0, 0);
+        LinearLayout.LayoutParams precacheParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+        precacheParams.setMargins(dp(4), 0, 0, 0);
+        sourceBox.addView(precache, precacheParams);
+        precacheHelp = text("Works out the shaders a game's 3D models need, for it to build them the first time it starts instead of while you play. That first start takes longer.", 13, 0xFF999999);
+        sourceBox.addView(precacheHelp);
+        page.addView(sourceBox);
+
+        // the games found, under a line with their count and Select all
+        LinearLayout listHead = new LinearLayout(this);
+        listHead.setOrientation(LinearLayout.HORIZONTAL);
+        listHead.setGravity(Gravity.CENTER_VERTICAL);
+        listHead.setPadding(dp(6), dp(12), 0, 0);
+        TextView found = Theme.mono(new TextView(this), Theme.LABEL, Theme.QUIET, true);
+        found.setText("Games");
+        listHead.addView(found, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         selectAll = button("Select all", v -> {
             boolean all = romChecks.stream().allMatch(CheckBox::isChecked);
             romChecks.forEach(check -> check.setChecked(!all));
         });
         selectAll.setVisibility(View.GONE);
-        page.addView(selectAll);
+        listHead.addView(selectAll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+        page.addView(listHead);
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
         page.addView(romList);
-        startButton = button("Build", v -> startBuilds());
-        // the page's main action, lit like Play
-        startButton.setSelected(true);
+
+        // Build, pinned under the page, Start on the controller
+        startButton = split("START", "Build", true, v -> startBuilds());
+        startSub = splitLine(startButton);
         startButton.setEnabled(false);
-        page.addView(startButton);
+        buildFooter.removeAllViews();
+        buildFooter.addView(startButton, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // the progress, here while there's no deck to show it
+        progressHolder = new LinearLayout(this);
+        progressHolder.setOrientation(LinearLayout.VERTICAL);
+        progressHolder.setPadding(dp(6), dp(12), dp(6), 0);
         progressBox = new LinearLayout(this);
         progressBox.setOrientation(LinearLayout.VERTICAL);
         progressBox.setVisibility(View.GONE);
@@ -2425,7 +2743,9 @@ public final class Launcher extends Activity {
         for (View view : new View[] {currentLabel, currentBar, totalLabel, totalBar, buildTime, noteLabel, failuresLabel}) {
             progressBox.addView(view);
         }
-        page.addView(progressBox);
+        progressHolder.addView(progressBox);
+        page.addView(progressHolder);
+        buildClutter();
         buildPage.addView(page);
         // the folder chosen last time, while the app may still read it
         String last = prefs().getString("build_folder", null);
@@ -2466,9 +2786,9 @@ public final class Launcher extends Activity {
     private void showList() {
         romChecks.clear();
         romList.removeAllViews();
-        folderButton.setVisibility(updating ? View.GONE : View.VISIBLE);
-        folderLabel.setVisibility(updating ? View.GONE : View.VISIBLE);
-        updateButton.setText(updating ? "New games" : "Update games");
+        sourceBox.setVisibility(updating ? View.GONE : View.VISIBLE);
+        buildClutter();
+        updateButton.setText(updating ? "New games" : "Build again");
         updateButton.setSelected(updating);
         List<String> labels = new ArrayList<>();
         List<Boolean> ticked = new ArrayList<>();
@@ -2488,7 +2808,7 @@ public final class Launcher extends Activity {
                     : "Your games, built again with this version of Pocket Native, for its fixes and with what each learned while you played: the shaders it built and the places it interpreted. Saves stay.");
         } else {
             for (Document rom : foundRoms) {
-                labels.add(rom.name + "  (" + String.format("%.1f GB", rom.size / 1e9) + ")");
+                labels.add(rom.name + "  \u00B7  " + String.format(java.util.Locale.ROOT, "%.1f GB", rom.size / 1e9));
                 ticked.add(false);
             }
             listHelp.setText("Choose a folder with your 3DS games (.3ds, .cci, .cia, .zcci, .zcia). The folders inside it are searched too.");
@@ -2498,7 +2818,24 @@ public final class Launcher extends Activity {
             check.setText(labels.get(i));
             Theme.check(check, Theme.TEXT, 15);
             check.setChecked(ticked.get(i));
-            check.setOnCheckedChangeListener((box, checked) -> updateStart());
+            check.setOnCheckedChangeListener((box, checked) -> {
+                updateStart();
+                updateDeck();
+            });
+            check.setMinHeight(dp(44));
+            String label = labels.get(i);
+            int dot = label.lastIndexOf("  \u00B7  ");
+            if (dot > 0) {
+                // the size quiet after the name
+                android.text.SpannableString text = new android.text.SpannableString(label);
+                text.setSpan(new android.text.style.ForegroundColorSpan(Theme.QUIET), dot, label.length(), 0);
+                text.setSpan(new android.text.style.RelativeSizeSpan(0.85f), dot, label.length(), 0);
+                check.setText(text);
+            }
+            int extras = updating ? 0 : foundExtras.getOrDefault(foundRoms.get(i), Collections.emptyList()).size();
+            describe(check, dot > 0 ? label.substring(0, dot) : label, updating ? label
+                    : (dot > 0 ? label.substring(dot + 5) : "") + (extras > 0 ? ", with " + extras + (extras == 1 ? " update or mod" : " updates and mods") + " found beside it" : "")
+                    + ". Tick it to build it; it goes on the games page when it's done.");
             romChecks.add(check);
             romList.addView(check);
             for (Extra extra : updating ? Collections.<Extra>emptyList() : foundExtras.getOrDefault(foundRoms.get(i), Collections.emptyList())) {
@@ -2637,7 +2974,7 @@ public final class Launcher extends Activity {
         long ticked = romChecks.stream().filter(CheckBox::isChecked).count();
         startButton.setEnabled(ticked > 0 && !building);
         startButton.setAlpha(ticked > 0 && !building ? 1f : 0.4f);
-        startButton.setText(ticked > 1 ? "Build " + ticked + " games" : "Build");
+        startSub.setText(building ? "building now" : ticked == 0 ? "tick the games to build" : ticked == 1 ? "1 game" : ticked + " games");
     }
 
     /** the ticked games built one after another by Builder, in its own process, its progress coming back here. */
@@ -2748,6 +3085,10 @@ public final class Launcher extends Activity {
                 totalLabel.setText("");
                 noteLabel.setText(failuresLabel.length() > 0 ? "The build's log is build.log beside the games." : "");
                 updateStart();
+            }
+            // the deck follows, four times a second at most
+            if (tab == BUILD && (code != PROGRESS || android.os.SystemClock.uptimeMillis() - deckDrawn > 250)) {
+                updateDeck();
             }
         }
     };
@@ -3982,6 +4323,7 @@ public final class Launcher extends Activity {
             }
         }
         category = shown == null ? null : name;
+        newPage();
         showTab(SETTINGS);
         LinearLayout page = page();
         if (shown == null) {
@@ -3993,8 +4335,10 @@ public final class Launcher extends Activity {
             page.addView(title(shown.name, v -> showSettings(KEYBOARD.equals(name) ? "Device" : null)));
             shown.fill.fill(page);
         }
+        tellOnDeck(page);
         settingsPage.removeAllViews();
         settingsPage.addView(page);
+        updateDeck();
         settingsPage.post(() -> settingsPage.scrollTo(0, y));
     }
 
@@ -4466,6 +4810,7 @@ public final class Launcher extends Activity {
         arrow.setText("\u203A");
         arrow.setPadding(dp(12), 0, 0, 0);
         row.addView(arrow);
+        describe(row, name, about);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(8), 0, dp(8), 0);
@@ -4480,9 +4825,29 @@ public final class Launcher extends Activity {
         return params;
     }
 
+    /**
+     * a page's help lines told on the deck instead, while it shows: each
+     * becomes the story of the control above it, and goes from the page.
+     */
+    private void tellOnDeck(LinearLayout page) {
+        boolean shown = deckShown();
+        for (int i = 1; i < page.getChildCount(); i++) {
+            View line = page.getChildAt(i);
+            if ("help".equals(line.getTag()) && line instanceof TextView) {
+                View above = page.getChildAt(i - 1);
+                if (!details.containsKey(above)) {
+                    String name = above instanceof TextView ? ((TextView) above).getText().toString() : "";
+                    describe(above, name.isEmpty() ? null : cap(name.toLowerCase(java.util.Locale.ROOT)), ((TextView) line).getText().toString());
+                }
+                line.setVisibility(shown ? View.GONE : View.VISIBLE);
+            }
+        }
+    }
+
     /** what a button or a page is for, quiet. */
     private TextView help(String words) {
         TextView view = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
+        view.setTag("help");
         view.setText(words);
         view.setPadding(dp(14), dp(6), dp(14), 0);
         return view;
@@ -4599,7 +4964,8 @@ public final class Launcher extends Activity {
         TextView name = Theme.name(new TextView(this), Theme.NAME);
         name.setText(title);
         words.addView(name);
-        if (!help.isEmpty()) {
+        // what it does: on the deck while it shows, here while not
+        if (!help.isEmpty() && !deckShown()) {
             TextView about = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
             about.setText(help);
             about.setPadding(0, dp(2), 0, 0);
@@ -4607,6 +4973,10 @@ public final class Launcher extends Activity {
         }
         head.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         section.addView(head);
+        describe(section, title, help.isEmpty() ? labels.length + " choices" : help);
+        if (chosen >= 0 && chosen < labels.length) {
+            putFact(title, labels[chosen]);
+        }
         List<Button> buttons = new ArrayList<>();
         // as many to a row as fit at 96dp each, the rows even
         int fit = rocker ? 2 : Math.max(2, (wide - 28) / 96);
@@ -4632,6 +5002,9 @@ public final class Launcher extends Activity {
                     other.setSelected(other == v);
                 }
                 pick.picked(which);
+                putFact(title, labels[which]);
+                focused = details.get(section);
+                updateDeck();
             });
             button.setSelected(i == chosen);
             button.setEnabled(enabled);

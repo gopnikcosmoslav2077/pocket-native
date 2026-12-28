@@ -10,31 +10,48 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The deck: what the controls are about, as a 3DS's top screen shows it. The
- * chosen game, its icon as big as the space takes in whole multiples of its
- * pixels, lit by its colours; or what the open tab is for.
+ * The deck: what's happening on the controls, as a 3DS's top screen shows it.
+ * The game chosen, its icon as big as the space takes in whole multiples of
+ * its pixels, lit by its colours, and what's set for it; or the page open,
+ * with every value on it, a build's progress as it goes, and the whole story
+ * of whatever the D-pad is on, which the controls then needn't spell out.
  *
- * It lays itself out for the space it's given: on a second screen or a wide
- * one the icon beside the name, in a panel beside the controls the icon over
- * the name, in a short strip above them one line with a small icon. What
- * doesn't fit goes before anything gets smaller: the hints, then the header.
+ * It lays itself out for the space it's given: a second screen or a wide one,
+ * a panel beside the controls, or a strip over them. What doesn't fit goes
+ * before anything gets smaller: facts past the rows there's room for, then the
+ * hints, then the header.
  */
 final class Deck {
+    /** what the deck shows, filled by the launcher. */
+    static final class Content {
+        /** a game, shown with its icon; else a page, shown by its title. */
+        boolean game;
+        Bitmap icon;
+        String kicker = "", title = "", line = "", text = "";
+        /** a few big figures in cells: a label, a value, and a colour as a number, or none. */
+        final List<String[]> stats = new ArrayList<>();
+        /** bars: a label, how far in thousandths or -1 for not known, and what's on the right. */
+        final List<Object[]> bars = new ArrayList<>();
+        /** facts, each a label and its value, and a colour, or none. */
+        final List<String[]> facts = new ArrayList<>();
+        /** the label of the fact the D-pad is on, lit in the list. */
+        String lit;
+        /** what the D-pad is on: its name and the whole of what it does. */
+        String focusTitle, focusText;
+        /** the keys at the foot: "keys=does", "*" before the main one's. */
+        String[] hints = {};
+    }
+
     private final Context context;
     private final FrameLayout root;
     private int wideDp, highDp;
-
-    // what it shows: a game, or a page's words
-    private boolean showsGame;
-    private String title = "", line = "", text = "", kicker = "";
-    private Bitmap icon;
-    private final List<String[]> facts = new ArrayList<>();
-    private final List<String[]> hints = new ArrayList<>();
+    private Content content = new Content();
 
     Deck(Context context) {
         this.context = context;
@@ -47,39 +64,8 @@ final class Deck {
         return root;
     }
 
-    /** a game: its name, the quiet line under it, its icon, null for none. */
-    void game(String name, String under, Bitmap icon, String help) {
-        showsGame = true;
-        this.title = name;
-        this.line = under == null ? "" : under;
-        this.icon = icon;
-        this.text = help == null ? "" : help;
-        facts.clear();
-        render();
-    }
-
-    /** a page: a label over its title, what it's for, and facts, each a label and a value. */
-    void page(String kicker, String title, String text, List<String[]> facts) {
-        showsGame = false;
-        this.kicker = kicker;
-        this.title = title;
-        this.text = text == null ? "" : text;
-        this.icon = null;
-        this.line = "";
-        this.facts.clear();
-        if (facts != null) {
-            this.facts.addAll(facts);
-        }
-        render();
-    }
-
-    /** the keys at the foot: each the keys, space between, and what they do; "*" before the keys for the main one. */
-    void hints(String... each) {
-        hints.clear();
-        for (String hint : each) {
-            String[] parts = hint.split("=", 2);
-            hints.add(parts);
-        }
+    void show(Content content) {
+        this.content = content;
         render();
     }
 
@@ -101,30 +87,69 @@ final class Deck {
         if (wideDp <= 0 || highDp <= 0) {
             return;
         }
+        Content c = content;
         root.removeAllViews();
-        root.setBackground(Theme.glow(context, showsGame ? icon : null));
+        root.setBackground(Theme.glow(context, c.game ? c.icon : null));
         boolean strip = highDp < 200;
         boolean wide = !strip && wideDp >= 480;
-        int pad = dp(wideDp >= 480 ? 18 : 14);
+        int padDp = wide ? 18 : 14;
+        int pad = dp(padDp);
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(pad, strip ? dp(10) : pad, pad, strip ? dp(10) : pad);
+        column.setPadding(pad, strip ? dp(10) : dp(wide ? 14 : 12), pad, strip ? dp(10) : dp(12));
         root.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (!strip) {
-            column.addView(header());
+        if (strip) {
+            column.addView(stripBody(c));
+            return;
         }
-        if (showsGame) {
-            column.addView(gameBody(strip, wide, pad), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        int inner = wideDp - 2 * padDp;
+        column.addView(header(c));
+        // the body, clipped where the screen ends, the hints pinned under it
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout clip = new FrameLayout(context);
+        clip.setClipChildren(true);
+        clip.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(clip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // what's left once the parts with a fixed size are in, to decide the rest by
+        int left = highDp - 24 - 28 - 36 - (c.hints.length > 0 ? 34 : 0);
+        boolean busy = !c.stats.isEmpty() || !c.bars.isEmpty() || c.focusText != null;
+        if (c.game) {
+            int space = busy ? Math.min(Math.round(highDp * (wide ? 0.36f : 0.3f)), Math.round(inner * (wide ? 0.3f : 1f)))
+                    : Math.min(Math.round(highDp * 0.52f), Math.round(inner * (wide ? 0.45f : 1f)));
+            View hero = hero(c, wide, space);
+            body.addView(hero);
+            left -= wide ? space : space + 70;
         } else {
-            column.addView(pageBody(strip, wide), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            body.addView(titleBlock(c, wide));
+            left -= 64 + (c.text.isEmpty() ? 0 : 44);
         }
-        // the hints only where there's height to spare and width for all of them
-        if (!strip && !hints.isEmpty() && highDp >= 300 && wideDp >= 230) {
-            column.addView(hintRow(wideDp < 300));
+        if (!c.stats.isEmpty()) {
+            body.addView(stats(c.stats, wide ? Math.min(4, c.stats.size()) : 2));
+            left -= wide || c.stats.size() <= 2 ? 66 : 124;
+        }
+        for (Object[] bar : c.bars) {
+            body.addView(bar((String) bar[0], (Integer) bar[1], (String) bar[2]));
+            left -= 46;
+        }
+        boolean focus = c.focusText != null && !c.focusText.isEmpty();
+        if (focus) {
+            left -= wide ? 96 : 116;
+        }
+        if (!c.facts.isEmpty() && left > 40) {
+            int columns = wide && inner >= 520 ? 2 : 1;
+            int rows = Math.max(1, left / 31);
+            body.addView(facts(c.facts, c.lit, columns, rows));
+        }
+        if (focus) {
+            body.addView(focusCard(c, wide));
+        }
+        if (c.hints.length > 0 && highDp >= 280) {
+            column.addView(hintRow(c.hints, wideDp < 300));
         }
     }
 
-    private View header() {
+    private View header(Content c) {
         LinearLayout head = new LinearLayout(context);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -134,18 +159,25 @@ final class Deck {
             mark.setImageResource(markId);
             mark.setColorFilter(Theme.LIT);
         }
-        head.addView(mark, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        head.addView(mark, new LinearLayout.LayoutParams(dp(16), dp(16)));
         TextView word = Theme.wide(new TextView(context), 13, true);
         word.setText("Pocket Native");
         word.setTextColor(Theme.TEXT);
         word.setPadding(dp(8), 0, 0, 0);
         word.setMaxLines(1);
-        head.addView(word);
+        head.addView(word, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (!c.kicker.isEmpty()) {
+            TextView where = Theme.mono(new TextView(context), Theme.LABEL, Theme.QUIET, true);
+            where.setText(c.kicker);
+            where.setMaxLines(1);
+            head.addView(where);
+        }
+        head.setPadding(0, 0, 0, dp(10));
         return head;
     }
 
-    /** the icon at the largest whole multiple of its pixels that fits the space, or the mark where there's none. */
-    private View iconView(int spaceDp) {
+    /** the icon at the largest whole multiple of its pixels in the space, or the mark where there's none. */
+    private View iconView(Bitmap icon, int spaceDp) {
         float density = context.getResources().getDisplayMetrics().density;
         int pixels = Theme.iconPixels(Math.round(spaceDp * density));
         ImageView view = new ImageView(context);
@@ -168,9 +200,9 @@ final class Deck {
         return view;
     }
 
-    private TextView name(int sp, int lines) {
+    private TextView name(String words, int sp, int lines) {
         TextView name = Theme.wide(new TextView(context), sp, true);
-        name.setText(title);
+        name.setText(words);
         name.setTextColor(Theme.TEXT);
         name.setMaxLines(lines);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -180,9 +212,9 @@ final class Deck {
     }
 
     /** the title id and version, small and quiet: there for whoever looks. */
-    private TextView quietLine() {
+    private TextView quiet(String words) {
         TextView under = Theme.mono(new TextView(context), 12, Theme.QUIET, false);
-        under.setText(line);
+        under.setText(words);
         under.setAlpha(0.75f);
         under.setMaxLines(1);
         under.setEllipsize(TextUtils.TruncateAt.END);
@@ -190,123 +222,248 @@ final class Deck {
         return under;
     }
 
-    private View gameBody(boolean strip, boolean wide, int pad) {
-        int innerWide = Math.round(wideDp - 2 * pad / context.getResources().getDisplayMetrics().density);
-        LinearLayout body = new LinearLayout(context);
-        body.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout words = new LinearLayout(context);
-        words.setOrientation(LinearLayout.VERTICAL);
-        if (strip) {
-            // one line: a small icon, the name, the quiet line
-            body.setOrientation(LinearLayout.HORIZONTAL);
-            body.addView(iconView(Math.max(48, highDp - 20)));
-            words.setPadding(dp(14), 0, 0, 0);
-            words.addView(name(Theme.TITLE_SMALL, 2));
-            if (!line.isEmpty()) {
-                words.addView(quietLine());
-            } else if (!text.isEmpty()) {
-                words.addView(help(2));
-            }
-            body.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        } else if (wide) {
-            // the icon beside the name, as large as about half the height allows
-            body.setOrientation(LinearLayout.HORIZONTAL);
-            body.addView(iconView(Math.min(Math.round(highDp * 0.56f), Math.round(innerWide * 0.45f))));
-            words.setPadding(dp(24), 0, 0, 0);
-            words.addView(name(wideDp >= 700 ? 30 : 26, 3));
-            if (!line.isEmpty()) {
-                words.addView(quietLine());
-            }
-            if (!text.isEmpty()) {
-                words.addView(help(4));
-            }
-            body.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        } else {
-            // the icon over the name, the panel's width or under half its height
-            body.setOrientation(LinearLayout.VERTICAL);
-            body.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            body.addView(iconView(Math.min(innerWide, Math.round(highDp * 0.42f))));
-            words.setPadding(0, dp(12), 0, 0);
-            words.addView(name(wideDp < 260 ? Theme.TITLE_SMALL : Theme.TITLE - 2, 3));
-            if (!line.isEmpty()) {
-                words.addView(quietLine());
-            }
-            if (!text.isEmpty()) {
-                words.addView(help(6));
-            }
-            body.addView(words, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        return body;
-    }
-
-    private TextView help(int lines) {
-        TextView help = Theme.body(new TextView(context), Theme.HELP, Theme.QUIET);
-        help.setText(text);
+    private TextView reading(String words, int lines, int sp) {
+        TextView help = Theme.body(new TextView(context), sp, Theme.QUIET);
+        help.setText(words);
         help.setMaxLines(lines);
         help.setEllipsize(TextUtils.TruncateAt.END);
-        help.setPadding(0, dp(8), 0, 0);
+        help.setPadding(0, dp(6), 0, 0);
         return help;
     }
 
-    private View pageBody(boolean strip, boolean wide) {
-        LinearLayout body = new LinearLayout(context);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, dp(strip ? 0 : 18), 0, 0);
-        TextView label = Theme.mono(new TextView(context), Theme.LABEL, Theme.LIT, true);
-        label.setText(kicker);
-        body.addView(label);
-        body.addView(name(wide ? 28 : Theme.TITLE, 2));
-        if (!text.isEmpty()) {
-            TextView help = help(strip ? 2 : 6);
-            help.setTextSize(TypedValue.COMPLEX_UNIT_SP, wide ? Theme.BODY : Theme.HELP);
-            body.addView(help);
+    private View hero(Content c, boolean wide, int space) {
+        LinearLayout hero = new LinearLayout(context);
+        hero.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        hero.setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.START);
+        hero.addView(iconView(c.icon, space));
+        LinearLayout words = new LinearLayout(context);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(wide ? dp(22) : 0, wide ? 0 : dp(10), 0, 0);
+        words.addView(name(c.title, wide ? (wideDp >= 700 ? 30 : 26) : (wideDp < 260 ? Theme.TITLE_SMALL : Theme.TITLE - 2), 3));
+        if (!c.line.isEmpty()) {
+            words.addView(quiet(c.line));
         }
-        if (!strip && !facts.isEmpty()) {
-            // the facts in a box, each on a line: a label, its value
-            LinearLayout box = new LinearLayout(context);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setBackground(Theme.outline(context, 0, Theme.LINE, 1, 8));
-            LinearLayout.LayoutParams boxParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            boxParams.topMargin = dp(14);
-            for (int i = 0; i < facts.size(); i++) {
+        if (!c.text.isEmpty()) {
+            words.addView(reading(c.text, wide ? 3 : 5, Theme.HELP));
+        }
+        hero.addView(words, new LinearLayout.LayoutParams(wide ? 0 : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, wide ? 1 : 0));
+        hero.setPadding(0, 0, 0, dp(12));
+        return hero;
+    }
+
+    private View titleBlock(Content c, boolean wide) {
+        LinearLayout block = new LinearLayout(context);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.addView(name(c.title, wide ? 28 : Theme.TITLE, 2));
+        if (!c.text.isEmpty()) {
+            block.addView(reading(c.text, 2, wide ? Theme.BODY : Theme.HELP));
+        }
+        block.setPadding(0, 0, 0, dp(12));
+        return block;
+    }
+
+    private View stripBody(Content c) {
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setGravity(Gravity.CENTER_VERTICAL);
+        if (c.game) {
+            body.addView(iconView(c.icon, Math.max(48, highDp - 24)));
+        }
+        LinearLayout words = new LinearLayout(context);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(c.game ? dp(14) : 0, 0, 0, 0);
+        words.addView(name(c.title, Theme.TITLE_SMALL, 2));
+        String under = c.focusText != null && !c.focusText.isEmpty() ? c.focusText : !c.line.isEmpty() ? c.line : c.text;
+        if (!under.isEmpty()) {
+            words.addView(under == c.line ? quiet(under) : reading(under, 2, Theme.HELP));
+        }
+        body.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return body;
+    }
+
+    private static int color(String[] item, int fallback) {
+        try {
+            return item.length > 2 && item[2] != null ? Integer.parseInt(item[2]) : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    /** big figures, each in a cell of its own. */
+    private View stats(List<String[]> stats, int across) {
+        LinearLayout grid = new LinearLayout(context);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = null;
+        for (int i = 0; i < stats.size(); i++) {
+            if (i % across == 0) {
+                row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rowParams.bottomMargin = dp(8);
+                grid.addView(row, rowParams);
+            }
+            String[] stat = stats.get(i);
+            LinearLayout cell = new LinearLayout(context);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setBackground(Theme.outline(context, 0x14FFFFFF, Theme.LINE, 1, 8));
+            cell.setPadding(dp(10), dp(7), dp(10), dp(8));
+            TextView label = Theme.mono(new TextView(context), Theme.LABEL, Theme.QUIET, true);
+            label.setText(stat[0]);
+            label.setMaxLines(1);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(label);
+            TextView value = Theme.wide(new TextView(context), 19, true);
+            value.setAllCaps(false);
+            value.setLetterSpacing(0.01f);
+            value.setText(stat[1]);
+            value.setTextColor(color(stat, Theme.TEXT));
+            value.setMaxLines(1);
+            value.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(value);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            params.setMargins(i % across == 0 ? 0 : dp(8), 0, 0, 0);
+            row.addView(cell, params);
+        }
+        // a last row with fewer keeps their width
+        if (row != null) {
+            for (int i = row.getChildCount(); i < across; i++) {
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 1, 1);
+                params.setMargins(dp(8), 0, 0, 0);
+                row.addView(new View(context), params);
+            }
+        }
+        grid.setPadding(0, 0, 0, dp(4));
+        return grid;
+    }
+
+    /** a bar: what's going on over it, how far on the right, the bar lit as far as it's got. */
+    private View bar(String label, int permille, String right) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, 0, 0, dp(10));
+        LinearLayout line = new LinearLayout(context);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.BOTTOM);
+        TextView what = Theme.name(new TextView(context), Theme.BODY);
+        what.setText(label);
+        what.setMaxLines(1);
+        what.setEllipsize(TextUtils.TruncateAt.END);
+        line.addView(what, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (right != null && !right.isEmpty()) {
+            TextView how = Theme.mono(new TextView(context), 14, Theme.TEXT, false);
+            how.setText(right);
+            how.setMaxLines(1);
+            how.setPadding(dp(10), 0, 0, 0);
+            line.addView(how);
+        }
+        box.addView(line);
+        ProgressBar bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        bar.setIndeterminate(permille < 0);
+        bar.setProgress(Math.max(0, permille));
+        Theme.bar(bar);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        params.topMargin = dp(5);
+        box.addView(bar, params);
+        return box;
+    }
+
+    /** facts in a box, a label and its value a line, in one or two columns, as many as there are rows for. */
+    private View facts(List<String[]> facts, String lit, int columns, int rows) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setBackground(Theme.outline(context, 0, Theme.LINE, 1, 8));
+        int shown = Math.min(facts.size(), rows * columns);
+        int per = (shown + columns - 1) / columns;
+        for (int col = 0; col < columns; col++) {
+            LinearLayout list = new LinearLayout(context);
+            list.setOrientation(LinearLayout.VERTICAL);
+            for (int i = col * per; i < Math.min(shown, (col + 1) * per); i++) {
                 String[] fact = facts.get(i);
+                boolean on = fact[0].equals(lit);
                 LinearLayout row = new LinearLayout(context);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(8), dp(12), dp(8));
-                if (i > 0) {
-                    View rule = new View(context);
-                    rule.setBackgroundColor(Theme.LINE);
-                    box.addView(rule, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+                row.setPadding(dp(10), dp(6), dp(10), dp(6));
+                if (on) {
+                    row.setBackground(Theme.box(context, 0x2E4AA8FF, 6));
                 }
-                TextView key = Theme.mono(new TextView(context), Theme.LABEL, Theme.QUIET, true);
+                TextView key = Theme.mono(new TextView(context), Theme.LABEL, on ? Theme.LIT : Theme.QUIET, true);
                 key.setText(fact[0]);
                 key.setMaxLines(1);
+                key.setEllipsize(TextUtils.TruncateAt.END);
                 row.addView(key, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                TextView value = Theme.mono(new TextView(context), 13, fact.length > 2 ? Integer.parseInt(fact[2]) : Theme.TEXT, false);
+                TextView value = Theme.mono(new TextView(context), 13, color(fact, Theme.TEXT), false);
                 value.setText(fact[1]);
                 value.setMaxLines(1);
                 value.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                 value.setGravity(Gravity.END);
-                row.addView(value, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-                box.addView(row);
+                row.addView(value, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
+                list.addView(row);
             }
-            body.addView(box, boxParams);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (col > 0) {
+                View rule = new View(context);
+                rule.setBackgroundColor(Theme.LINE);
+                box.addView(rule, new LinearLayout.LayoutParams(Math.max(1, dp(1)), ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            box.addView(list, params);
         }
-        return body;
+        box.setPadding(0, dp(2), 0, dp(2));
+        LinearLayout holder = new LinearLayout(context);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.addView(box);
+        if (facts.size() > shown) {
+            TextView more = Theme.mono(new TextView(context), Theme.LABEL, Theme.QUIET, false);
+            more.setText("+" + (facts.size() - shown) + " more below");
+            more.setPadding(dp(2), dp(4), 0, 0);
+            holder.addView(more);
+        }
+        holder.setPadding(0, 0, 0, dp(10));
+        return holder;
     }
 
-    private View hintRow(boolean narrow) {
+    /** what the D-pad is on, told in full: a lit edge, its name, what it does. */
+    private View focusCard(Content c, boolean wide) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setBackground(Theme.box(context, 0x1AFFFFFF, 8));
+        View edge = new View(context);
+        edge.setBackground(Theme.box(context, Theme.LIT, 2));
+        LinearLayout.LayoutParams edgeParams = new LinearLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT);
+        edgeParams.setMargins(dp(8), dp(10), 0, dp(10));
+        card.addView(edge, edgeParams);
+        LinearLayout words = new LinearLayout(context);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(12), dp(9), dp(12), dp(10));
+        if (c.focusTitle != null && !c.focusTitle.isEmpty()) {
+            TextView title = Theme.name(new TextView(context), Theme.BODY);
+            title.setText(c.focusTitle);
+            title.setMaxLines(1);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            words.addView(title);
+        }
+        TextView text = reading(c.focusText, wide ? 3 : 4, Theme.HELP);
+        text.setTextColor(Theme.TEXT);
+        text.setAlpha(0.85f);
+        text.setPadding(0, dp(2), 0, 0);
+        words.addView(text);
+        card.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return card;
+    }
+
+    private View hintRow(String[] hints, boolean narrow) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(10), 0, 0);
         int shown = 0;
-        for (String[] hint : hints) {
+        for (String hint : hints) {
             if (narrow && shown == 2) {
                 break;
             }
-            String keys = hint[0];
+            String[] parts = hint.split("=", 2);
+            String keys = parts[0];
             boolean primary = keys.startsWith("*");
             for (String key : (primary ? keys.substring(1) : keys).split(" ")) {
                 TextView glyph = Theme.glyph(context, key, primary, Theme.TEXT);
@@ -315,9 +472,10 @@ final class Deck {
                 row.addView(glyph, params);
             }
             TextView label = Theme.body(new TextView(context), Theme.HELP, Theme.QUIET);
-            label.setText(hint.length > 1 ? hint[1] : "");
+            label.setText(parts.length > 1 ? parts[1] : "");
             label.setMaxLines(1);
             label.setPadding(0, 0, dp(16), 0);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.HELP);
             row.addView(label);
             shown++;
         }
