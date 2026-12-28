@@ -133,9 +133,9 @@ final class Theme {
         if (body != null) {
             return;
         }
-        body = font(context, "ibm_plex_sans_regular", Typeface.DEFAULT);
-        medium = font(context, "ibm_plex_sans_medium", body);
-        semibold = font(context, "ibm_plex_sans_semibold", Typeface.DEFAULT_BOLD);
+        body = font(context, "launcher_sans_regular", Typeface.DEFAULT);
+        medium = font(context, "launcher_sans_medium", body);
+        semibold = font(context, "launcher_sans_semibold", Typeface.DEFAULT_BOLD);
         wide = font(context, "barlow_semi_condensed_semibold", semibold);
         wideBold = font(context, "barlow_semi_condensed_bold", wide);
         mono = font(context, "jetbrains_mono_regular", Typeface.MONOSPACE);
