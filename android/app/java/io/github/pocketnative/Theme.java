@@ -52,9 +52,15 @@ final class Theme {
     /** quiet text: help, what's under a name, unchosen tabs. */
     static final int QUIET = 0xFFAEB6C2;
     /** whatever is chosen or acts: Play, the open tab, an On. */
-    static final int LIT = 0xFF4AA8FF;
+    static final int BLUE = 0xFF4AA8FF;
+    /** the accent, the blue until another's picked; the ones after it follow it. */
+    static int LIT;
     /** lit, pressed. */
-    static final int LIT_PRESSED = 0xFF2F8FE8;
+    static int LIT_PRESSED;
+    /** lit, dimmed: a slider's bars before the lit one. */
+    static int LIT_DIM;
+    /** a chosen card's ground. */
+    static int LIT_DEEP;
     /** text on lit. */
     static final int ON_LIT = 0xFF020A14;
     /** the focus ring. */
@@ -76,6 +82,28 @@ final class Theme {
 
     /** the room kept round a control for its focus ring, so focus never moves the layout. */
     static final float ROOM = 4;
+
+    static {
+        accent(BLUE);
+    }
+
+    static void accent(int color) {
+        LIT = color;
+        LIT_PRESSED = Accent.mix(color, BG, 0.16f);
+        LIT_DIM = Accent.mix(color, BG, 0.45f);
+        LIT_DEEP = Accent.mix(SURFACE, color, 0.13f);
+    }
+
+    /** parts are made in the accent of the moment, and drawn in the one there is now. */
+    private static final int FIXED = 0, IN_LIT = 1, IN_PRESSED = 2, IN_DEEP = 3;
+
+    private static int part(int color) {
+        return color == LIT ? IN_LIT : color == LIT_PRESSED ? IN_PRESSED : color == LIT_DEEP ? IN_DEEP : FIXED;
+    }
+
+    private static int now(int part, int color) {
+        return part == IN_LIT ? LIT : part == IN_PRESSED ? LIT_PRESSED : part == IN_DEEP ? LIT_DEEP : color;
+    }
 
     private static Typeface body, medium, semibold, wide, wideBold, mono, monoMedium;
 
@@ -258,8 +286,8 @@ final class Theme {
     static Drawable card(Context context) {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_pressed}, shape(context, CELL, LIT, NO_RING, ROOM, 10));
-        states.addState(new int[] {android.R.attr.state_selected, android.R.attr.state_focused}, shape(context, 0xFF14283B, LIT, RING_OUT, ROOM, 10));
-        states.addState(new int[] {android.R.attr.state_selected}, shape(context, 0xFF14283B, LIT, NO_RING, ROOM, 10));
+        states.addState(new int[] {android.R.attr.state_selected, android.R.attr.state_focused}, shape(context, LIT_DEEP, LIT, RING_OUT, ROOM, 10));
+        states.addState(new int[] {android.R.attr.state_selected}, shape(context, LIT_DEEP, LIT, NO_RING, ROOM, 10));
         states.addState(new int[] {android.R.attr.state_focused}, shape(context, SURFACE, 0, RING_OUT, ROOM, 10));
         states.addState(new int[] {}, shape(context, SURFACE, 0, NO_RING, ROOM, 10));
         return states;
@@ -280,15 +308,15 @@ final class Theme {
 
     private static final class Pictogram extends Drawable {
         private final String kind;
-        private final int size, color;
+        private final int size, color, part;
+        private boolean dark;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int ink;
 
         Pictogram(String kind, int size, int color) {
             this.kind = kind;
             this.size = size;
             this.color = color;
-            ink = color;
+            part = part(color);
         }
 
         @Override
@@ -298,16 +326,16 @@ final class Theme {
 
         @Override
         protected boolean onStateChange(int[] state) {
-            int to = color;
+            boolean to = false;
             for (int each : state) {
                 if (each == android.R.attr.state_selected || each == android.R.attr.state_pressed) {
-                    to = ON_LIT;
+                    to = true;
                 }
             }
-            if (to == ink) {
+            if (to == dark) {
                 return false;
             }
-            ink = to;
+            dark = to;
             invalidateSelf();
             return true;
         }
@@ -324,7 +352,7 @@ final class Theme {
 
         @Override
         public void draw(Canvas canvas) {
-            Scene.pictogram(canvas, paint, kind, getBounds().left, getBounds().top, size, ink);
+            Scene.pictogram(canvas, paint, kind, getBounds().left, getBounds().top, size, dark ? ON_LIT : now(part, color));
         }
 
         @Override
@@ -400,12 +428,34 @@ final class Theme {
         return glyph;
     }
 
+    /** a view and all in it, made in the accent before, in the one there is now. */
+    static void recolor(android.view.View view, int before) {
+        if (view instanceof TextView && ((TextView) view).getCurrentTextColor() == before) {
+            ((TextView) view).setTextColor(LIT);
+        }
+        if (view instanceof android.widget.CheckBox) {
+            tick((android.widget.CheckBox) view);
+        } else if (view instanceof android.widget.ProgressBar) {
+            bar((android.widget.ProgressBar) view);
+        } else if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                recolor(group.getChildAt(i), before);
+            }
+        }
+        view.invalidate();
+    }
+
+    private static void tick(android.widget.CompoundButton box) {
+        box.setButtonTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {LIT, OUTLINE}));
+    }
+
     /** a tick box, lit when ticked. */
     static void check(android.widget.CompoundButton box, int color, int sp) {
         box.setTypeface(body);
         box.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(HELP, sp));
         box.setTextColor(color);
-        box.setButtonTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {LIT, OUTLINE}));
+        tick(box);
     }
 
     /** a progress bar: lit on a cell's grey. */
@@ -434,7 +484,7 @@ final class Theme {
      * box, in the room kept round it, or just inside its edge with a dark gap.
      */
     private static final class Shape extends Drawable {
-        private final int fill, stroke, ring;
+        private final int fill, stroke, ring, fillPart, strokePart;
         private final float room, radius, line, ringWidth, gap;
         private final DashPathEffect dashes;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -443,6 +493,8 @@ final class Theme {
         Shape(Context context, int fill, int stroke, int ring, float roomDp, float radiusDp, boolean dashed) {
             this.fill = fill;
             this.stroke = stroke;
+            fillPart = part(fill);
+            strokePart = part(stroke);
             this.ring = ring;
             this.room = dp(context, roomDp);
             this.radius = dp(context, radiusDp);
@@ -458,12 +510,12 @@ final class Theme {
             rect.inset(room, room);
             if (fill != 0) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(fill);
+                paint.setColor(now(fillPart, fill));
                 canvas.drawRoundRect(rect, radius, radius, paint);
             }
             paint.setStyle(Paint.Style.STROKE);
             if (stroke != 0) {
-                paint.setColor(stroke);
+                paint.setColor(now(strokePart, stroke));
                 paint.setStrokeWidth(line);
                 paint.setPathEffect(dashes);
                 RectF edge = new RectF(rect);

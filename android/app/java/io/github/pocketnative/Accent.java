@@ -1,0 +1,62 @@
+package io.github.pocketnative;
+
+/**
+ * The accent colour's sums: a place on the wheel to a colour that reads on
+ * the launcher's near-black, both as text and under dark text. Hues too dark
+ * for that, the blues and violets, are lightened until they do, on the wheel
+ * itself too, so what's picked is what's got.
+ */
+final class Accent {
+    private Accent() {
+    }
+
+    /** the launcher's own blue's place. */
+    static final float HUE = 209, STRENGTH = 0.71f;
+    /** paler than this and it would be taken for text. */
+    static final float PALEST = 0.15f;
+    /** how much lighter than the background, as WCAG counts it, for small text. */
+    private static final double LEAST = 5;
+
+    private static final double[] LINEAR = new double[256];
+
+    static {
+        for (int i = 0; i < 256; i++) {
+            double part = i / 255.0;
+            LINEAR[i] = part <= 0.04045 ? part / 12.92 : Math.pow((part + 0.055) / 1.055, 2.4);
+        }
+    }
+
+    static double light(int color) {
+        return 0.2126 * LINEAR[color >> 16 & 0xFF] + 0.7152 * LINEAR[color >> 8 & 0xFF] + 0.0722 * LINEAR[color & 0xFF];
+    }
+
+    static double contrast(int one, int other) {
+        double a = light(one) + 0.05, b = light(other) + 0.05;
+        return a > b ? a / b : b / a;
+    }
+
+    /** a hue in degrees and how strong it is, 0 to 1. */
+    static int of(float hue, float strength) {
+        int color = 0xFF;
+        for (int part = 5; part >= 1; part -= 2) {
+            // red, green and blue are the wheel's thirds
+            float k = (part + hue / 60) % 6;
+            color = color << 8 | Math.round(255 * (1 - strength * Math.max(0, Math.min(1, Math.min(k, 4 - k)))));
+        }
+        int out = color;
+        for (int step = 1; step <= 32 && contrast(out, 0xFF0A0B0D) < LEAST; step++) {
+            out = mix(color, 0xFFFFFFFF, step / 32f);
+        }
+        return out;
+    }
+
+    /** some of the way from a colour to another, solid. */
+    static int mix(int from, int to, float along) {
+        int out = 0xFF;
+        for (int part = 16; part >= 0; part -= 8) {
+            int a = from >> part & 0xFF, b = to >> part & 0xFF;
+            out = out << 8 | Math.round(a + (b - a) * along);
+        }
+        return out;
+    }
+}

@@ -151,6 +151,8 @@ public final class Launcher extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Theme.load(this);
+        SharedPreferences kept = prefs();
+        Theme.accent(kept.contains("accent_hue") ? Accent.of(kept.getFloat("accent_hue", Accent.HUE), kept.getFloat("accent_strength", Accent.STRENGTH)) : Theme.BLUE);
         // with a second screen built in, the sensor is in the other half
         if (getSystemService(DisplayManager.class).getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
@@ -205,7 +207,7 @@ public final class Launcher extends Activity {
             }
         });
         // the tabs along the foot, an update's button after them
-        tabs = new TabBar(this, new String[] {"Games", "Build", "Settings"}, new String[] {"games", "build", "settings"}, prefs().getInt("tab_style", 0), this::openTab);
+        tabs = new TabBar(this, new String[] {"Games", "Build", "Settings"}, this::openTab);
         Glide.motion = prefs().getBoolean("motion", true);
         LinearLayout foot = new LinearLayout(this);
         foot.setGravity(Gravity.CENTER_VERTICAL);
@@ -673,8 +675,8 @@ public final class Launcher extends Activity {
         int pick = focused == null ? -1 : focused.choice;
         if (title.isEmpty()) {
             title = category == null ? "Settings" : category;
-            title = "Display".equals(title) ? "Aspect ratio" : "Filters".equals(title) ? "Filter" : "Speed".equals(title) ? "Frame cap" : "Overlay".equals(title) ? "Show fps"
-                    : "Controls".equals(title) ? "Touch controls" : "Graphics".equals(title) ? "GPU driver" : "Storage".equals(title) ? "Storage for new games" : title;
+            title = "Display".equals(title) ? "Aspect ratio" : "Graphics".equals(title) ? "Resolution" : "Filters and overlay".equals(title) ? "Filter" : "Controls".equals(title) ? "Touch controls"
+                    : "API/driver".equals(title) ? "GPU driver" : "Storage".equals(title) ? "Storage for new games" : "Personalisation".equals(title) ? "Accent colour" : title;
         }
         m.title = title;
         m.text = focused == null ? "" : focused.text;
@@ -700,10 +702,15 @@ public final class Launcher extends Activity {
                         : at < 0 ? "Set in the menu in game." : "The top screen made " + ASPECT_NAMES[at] + ".";
                 break;
             }
+            case "Graphics":
             case "Resolution":
                 m.kind = "resolution";
                 m.value = m.resolution == 1 ? "Native" : (m.resolution < 1 ? String.valueOf(m.resolution) : String.valueOf(Math.round(m.resolution))) + "x";
                 m.text = m.resolution < 1 ? "Softer than the 3DS, for a GPU that struggles." : m.resolution == 1 ? "As the 3DS draws it." : "Sharper 3D, and more for the GPU to do.";
+                if ("Graphics".equals(title)) {
+                    m.value = "";
+                    m.text = "How sharp and how fast games draw.";
+                }
                 break;
             case "Smooth scaling":
                 m.kind = "smooth";
@@ -748,7 +755,7 @@ public final class Launcher extends Activity {
                 m.stretched = pick < 0 ? m.stretched : new String[] {"Off", "Top", "Bottom", "Both"}[pick];
                 m.value = m.stretched;
                 break;
-            case "Filters":
+            case "Filters and overlay":
             case "Filter":
             case "Your filters":
             case "Import filters":
@@ -757,24 +764,23 @@ public final class Launcher extends Activity {
                 String filter = screensValue("filter", "");
                 m.filter = pick >= 0 ? new String[] {"", "LCD grid", "Scanlines"}[pick] : filterName(filter);
                 boolean known = m.filter.isEmpty() || "LCD grid".equals(m.filter) || "Scanlines".equals(m.filter);
-                if ("Filters".equals(title)) {
+                if ("Filters and overlay".equals(title)) {
                     m.filter = m.filter.isEmpty() || !known ? "LCD grid" : m.filter;
-                    m.text = "LCD grid, scanlines and your own.";
+                    m.text = "What's laid over a game: a filter, the clock, the frame rate.";
                 } else if ("Filter".equals(title) || "Your filters".equals(title)) {
                     m.value = m.filter.isEmpty() ? "Off" : m.filter;
                     m.text = m.filter.isEmpty() ? "The picture as it is." : "LCD grid".equals(m.filter) ? "The lines between a handheld screen's pixels." : "Scanlines".equals(m.filter) ? "The dark lines of an old TV." : "One of your own: a game shows what it does.";
                 }
-                m.filter = known || "Filters".equals(title) ? m.filter : "";
+                m.filter = known || "Filters and overlay".equals(title) ? m.filter : "";
                 break;
             }
-            case "Speed":
             case "Frame cap": {
                 m.kind = "cap";
                 String[] caps = {"20", "30", "60", "90", "120", "1000"};
                 String cap = pick >= 0 ? focused.label : setting("frame_cap", "");
                 boolean none = "Unlimited".equals(cap) || "1000".equals(cap);
                 m.cap = none ? 0 : (int) figure(cap, 60);
-                m.value = "Speed".equals(title) ? "" : none ? "Unlimited" : cap.isEmpty() ? "By device" : m.cap + " fps";
+                m.value = none ? "Unlimited" : cap.isEmpty() ? "By device" : m.cap + " fps";
                 break;
             }
             case "Frame interpolation":
@@ -789,7 +795,6 @@ public final class Launcher extends Activity {
                 m.fast = m.fast >= 1000 ? 0 : m.fast;
                 m.value = m.fast == 0 ? "Unlimited" : m.fast + "x";
                 break;
-            case "Overlay":
             case "Show fps":
             case "Clock and battery":
             case "Shader popup":
@@ -837,9 +842,16 @@ public final class Launcher extends Activity {
                 m.kind = "stick";
                 m.role = "Invert: " + (pick >= 0 ? focused.label : word(title.contains("left") ? "left_invert" : "right_invert", "Off"));
                 break;
+            case "Personalisation":
+            case "Accent colour":
+            case "Colour strength":
+            case "Back to blue":
+                m.kind = "accent";
+                m.value = "Accent colour".equals(title) ? String.format("#%06X", Theme.LIT & 0xFFFFFF) : "";
+                break;
             case "A/B layout":
                 m.kind = "letters";
-                m.role = pick >= 0 ? focused.label : word("buttons", "Nintendo");
+                m.role = pick >= 0 ? focused.label : "Xbox".equals(word("buttons", "Nintendo")) ? "Inverted" : "Default";
                 m.value = m.role;
                 break;
             case "Touch cursor speed":
@@ -865,7 +877,7 @@ public final class Launcher extends Activity {
                 m.kind = "keyboard";
                 m.text = "The keys lit are the ones Pocket Native starts with.";
                 break;
-            case "Graphics":
+            case "API/driver":
             case "GPU driver":
             case "Import driver":
             case "Delete driver":
@@ -874,7 +886,7 @@ public final class Launcher extends Activity {
                 m.api = Drivers.vulkan(this, turnip()) ? "Vulkan" : "OpenGL ES";
                 m.driver = driverNow();
                 m.trial = mali() && Drivers.vulkan(this, turnip());
-                m.value = "Graphics".equals(title) ? "" : m.value;
+                m.value = "API/driver".equals(title) ? "" : m.value;
                 break;
             case "Graphics API":
                 m.kind = "api";
@@ -1769,7 +1781,7 @@ public final class Launcher extends Activity {
         }
         Collections.sort(games, (a, b) -> name(a).compareToIgnoreCase(name(b)));
         emptyText = (!Environment.isExternalStorageManager() && prefs().getBoolean("pocket_native_folder", false)
-                ? "Your games are in the PocketNative folder. To see them again, let Pocket Native manage all files: Settings, Games and storage, Keep games in a PocketNative folder."
+                ? "Your games are in the PocketNative folder. To see them again, let Pocket Native manage all files: Settings, Storage, Keep games in a PocketNative folder."
                 : "No games yet. Build makes one on this device from your own game, and the + tile adds a folder or pack file that Pocket Native's kit built on a PC.");
         // Download Play, always there after the games, on the storage new games go on
         if (!volumes().isEmpty()) {
@@ -4178,8 +4190,8 @@ public final class Launcher extends Activity {
             inBackground("Adding", progress -> {
                 String said = importFilters(uri, progress);
                 runOnUiThread(() -> {
-                    if (tab == SETTINGS && "Filters".equals(category)) {
-                        showSettings("Filters");
+                    if (tab == SETTINGS && "Filters and overlay".equals(category)) {
+                        showSettings("Filters and overlay");
                     }
                 });
                 return said;
@@ -4202,8 +4214,8 @@ public final class Launcher extends Activity {
                     said = "Not a driver";
                 }
                 runOnUiThread(() -> {
-                    if (tab == SETTINGS && "Graphics".equals(category)) {
-                        showSettings("Graphics");
+                    if (tab == SETTINGS && "API/driver".equals(category)) {
+                        showSettings("API/driver");
                     }
                 });
                 return said;
@@ -5211,12 +5223,12 @@ public final class Launcher extends Activity {
     private List<Category> categories() {
         return java.util.Arrays.asList(
                 new Category("Display", "How games fill the screens", this::display),
-                new Category("Filters", "LCD grid, scanlines and your own", this::filters),
-                new Category("Speed", "Frame cap, fast forward and in-between frames", this::speed),
-                new Category("Overlay", "What's shown over a game", this::overlays),
+                new Category("Graphics", "Resolution, smooth scaling and speed", this::graphics),
+                new Category("Filters and overlay", "What's laid over a game", this::filters),
                 new Category("Controls", "Touch controls, sticks and buttons", this::controls),
-                new Category("Graphics", "The graphics API and the GPU's driver", this::graphics),
+                new Category("API/driver", "What games draw with, and the GPU's driver", this::driver),
                 new Category("Storage", "Where games are kept, the games' logs", this::storage),
+                new Category("Personalisation", "The accent colour, and how the menus move", this::personal),
                 new Category("About", "Pocket Native " + version() + (updateOut == null ? ", updates" : ", " + updateOut + " is out"), this::about));
     }
 
@@ -5259,24 +5271,33 @@ public final class Launcher extends Activity {
         float resolution = figure(setting("resolution", "1.0"), 1);
         int aspect = java.util.Arrays.asList(ASPECTS).indexOf(word("aspect", "Original"));
         long free = volumes().isEmpty() ? 0 : volumes().get(0).getUsableSpace();
-        boolean on = "true".equals(setting("interpolation", "false"));
         String cap = setting("frame_cap", ""), filter = screensValue("filter", "");
         String[] now = {
-            (aspect < 0 ? word("aspect", "") : ASPECT_NAMES[aspect]) + "\n" + (resolution == 1 ? "Native" : (resolution < 1 ? String.valueOf(resolution) : String.valueOf(Math.round(resolution))) + "x"),
-            (filter.isEmpty() ? "Off" : filterName(filter)) + "\n" + (importedFilters().isEmpty() ? "2 built in" : "2 built in, yours too"),
-            (cap.isEmpty() ? "Cap by device" : "1000".equals(cap) ? "Unlimited" : cap + " fps") + "\n" + (on ? "In-between on" : "In-between off"),
-            "Fps " + ("true".equals(setting("show_fps", "false")) ? "on" : "off") + "\nClock " + ("false".equals(setting("show_clock", "true")) ? "off" : "on"),
+            (aspect < 0 ? word("aspect", "") : ASPECT_NAMES[aspect]) + "\n" + (oneScreen().exists() ? "Both on one" : "Layout, shape"),
+            (resolution == 1 ? "Native" : (resolution < 1 ? String.valueOf(resolution) : String.valueOf(Math.round(resolution))) + "x") + "\n" + (cap.isEmpty() ? "Cap by device" : "1000".equals(cap) ? "Unlimited" : cap + " fps"),
+            (filter.isEmpty() ? "No filter" : filterName(filter)) + "\nFps " + ("true".equals(setting("show_fps", "false")) ? "on" : "off"),
             "Touch " + ("false".equals(setting("touch_controls", "true")) ? "off" : "on") + "\nSticks, keyboard",
             (Drivers.vulkan(this, turnip()) ? "Vulkan" : "OpenGL ES") + "\n" + gpuName(),
             Math.max(0, games.size() - 1) + (games.size() == 2 ? " game" : " games") + "\n" + Scene.gb(free) + " free",
+            "Accent colour\nMotion " + (Glide.motion ? "on" : "off"),
             version() + "\n" + (updateOut == null ? "Updates" : updateOut + " is out"),
         };
-        String[] pictures = {"display", "integer", "speed", "overlay", "device", "chip", "storage", "about"};
+        String[] pictures = {"display", "speed", "overlay", "device", "chip", "storage", "palette", "about"};
         List<Category> all = categories();
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(dp(8), dp(6), dp(8), 0);
         int across = controlsWide() >= 560 ? 4 : controlsWide() >= 300 ? 2 : 1;
+        // the names in one size, the biggest the longest fits its tile in
+        android.graphics.Paint measure = new android.graphics.Paint();
+        measure.setTypeface(Theme.heading());
+        measure.setLetterSpacing(0.03f);
+        int size = 18;
+        for (Category each : all) {
+            do {
+                measure.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, getResources().getDisplayMetrics()));
+            } while (measure.measureText(each.name.toUpperCase(java.util.Locale.ROOT)) > dp((controlsWide() - 16) / across - 22) && --size > 13);
+        }
         LinearLayout line = null;
         for (int i = 0; i < all.size(); i++) {
             Category each = all.get(i);
@@ -5287,7 +5308,7 @@ public final class Launcher extends Activity {
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setBackground(Theme.card(this));
-            tile.setPadding(dp(16), dp(15), dp(8), dp(12));
+            tile.setPadding(dp(14), dp(15), dp(6), dp(12));
             tile.setFocusable(true);
             tile.setClickable(true);
             tile.setOnClickListener(v -> showSettings(each.name));
@@ -5295,7 +5316,7 @@ public final class Launcher extends Activity {
             ImageView picture = new ImageView(this);
             picture.setImageDrawable(Theme.pictogram(this, pictures[i], 30, calls ? Theme.SIGNAL : Theme.LIT));
             tile.addView(picture, new LinearLayout.LayoutParams(dp(30), dp(30)));
-            TextView name = Theme.wide(new TextView(this), 18, true);
+            TextView name = Theme.wide(new TextView(this), size, true);
             name.setText(each.name);
             name.setTextColor(Theme.TEXT);
             name.setLetterSpacing(0.03f);
@@ -5328,6 +5349,7 @@ public final class Launcher extends Activity {
         TextView value = Theme.wide(new TextView(this), 18, true);
         value.setTextColor(Theme.LIT);
         value.setText(labels[Math.max(0, chosen)]);
+        value.setTag("value");
         head.addView(value);
         section.addView(head);
         if (!help.isEmpty() && !deckShown()) {
@@ -5341,6 +5363,7 @@ public final class Launcher extends Activity {
             pick.picked(which);
             updateDeck();
         });
+        slider.setTag("slider");
         describe(section, title, help);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62));
         params.topMargin = dp(4);
@@ -5363,9 +5386,10 @@ public final class Launcher extends Activity {
                 indexOf(orientations, prefs().getString("orientation", "auto")), true,
                 which -> prefs().edit().putString("orientation", orientations[which]).apply()));
         page.addView(choice("Layout", "How the two screens are arranged, in every game without a layout of its own.", named, laid, true, which -> {
+            boolean more = "Overlay".equals(screensValue("layout", "BigTop"));
             putScreens("layout", "\"" + LAYOUTS[which][0] + "\"", "swapped", LAYOUTS[which][1]);
             // Overlay has more to set
-            if (tab == SETTINGS) {
+            if (tab == SETTINGS && more != "Overlay".equals(LAYOUTS[which][0])) {
                 showSettings("Display");
             }
         }));
@@ -5384,19 +5408,6 @@ public final class Launcher extends Activity {
                 which -> putSetting("aspect", "\"" + aspects[which] + "\"")));
         page.addView(set("Widescreen", "More of the 3D at the sides on a wide screen, the rest stretched a little. Auto turns it on for wide screens.", "widescreen",
                 new String[] {"Auto", "On", "Off"}, new String[] {"\"Auto\"", "\"On\"", "\"Off\""}, "\"Auto\"", true));
-        String[] resolutions = {"0.5x", "0.75x", "Native", "2x", "3x", "4x", "5x", "6x", "7x", "8x", "9x", "10x"};
-        String[] times = {"0.5", "0.75", "1.0", "2.0", "3.0", "4.0", "5.0", "6.0", "7.0", "8.0", "9.0", "10.0"};
-        int resolution = 2;
-        try {
-            double set = Double.parseDouble(setting("resolution", "1.0"));
-            resolution = set < 0.625 ? 0 : set < 1 ? 1 : (int) Math.min(Math.round(set) + 1, times.length - 1);
-        } catch (NumberFormatException ignored) {
-        }
-        page.addView(slide("Resolution", "How sharp the 3D is drawn, times the 3DS's own. Higher takes more of the GPU.",
-                resolutions, resolution, which -> putSetting("resolution", times[which])));
-        page.addView(choice("Smooth scaling", "Blends the pixels as the screens are scaled to fit. Off is sharper, with uneven pixels.",
-                new String[] {"On", "Off"}, "false".equals(setting("smooth", "true")) ? 1 : 0, true,
-                which -> putSetting("smooth", which == 0 ? "true" : "false")));
         boolean second = getSystemService(DisplayManager.class).getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0;
         page.addView(choice("Screens", second ? "With a second display, the bottom screen can go on it by itself." : "For handhelds with a second display. This one has one.",
                 new String[] {"One each", "Both on one"}, new String[] {"two", "one"}, oneScreen().exists() ? 1 : 0, second,
@@ -5516,7 +5527,7 @@ public final class Launcher extends Activity {
                 java.util.Arrays.asList(built).indexOf(now), true, which -> {
                     putScreens("filter", Toml.string(built[which]));
                     if (tab == SETTINGS && !java.util.Arrays.asList(built).contains(now)) {
-                        showSettings("Filters");
+                        showSettings("Filters and overlay");
                     }
                 }));
         List<File> added = importedFilters();
@@ -5528,10 +5539,15 @@ public final class Launcher extends Activity {
             }
             page.addView(pick("Your filters", "The ones you imported. Some are slow on handhelds: turn on Show fps to see.", labels, own.indexOf(now), which -> {
                 putScreens("filter", Toml.string(own.get(which)));
-                showSettings("Filters");
+                showSettings("Filters and overlay");
             }));
         }
-        page.addView(heading("Your own"));
+        page.addView(heading("Overlay"));
+        page.addView(onOff("Show fps", "The frame rate and the temperatures.", "show_fps", false));
+        page.addView(onOff("Clock and battery", "The time and what's left of the battery, bottom left.", "show_clock", true));
+        page.addView(onOff("Shader popup", "A notice while shaders build.", "show_building", true));
+        page.addView(onOff("Saving popup", "A notice while the game saves, so you don't power off.", "show_saving", true));
+        page.addView(heading("Your own filters"));
         page.addView(row("Import filters", "A folder of RetroArch, Dolphin, Citra or Azahar shaders (.glsl, .glslp, .slang, .slangp)", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_FILTERS)));
         if (!added.isEmpty()) {
             page.addView(row("Delete filters", "Remove a folder you imported", v -> deleteFilters(added)));
@@ -5539,7 +5555,21 @@ public final class Launcher extends Activity {
         page.addView(note(LATER));
     }
 
-    private void speed(LinearLayout page) {
+    private void graphics(LinearLayout page) {
+        String[] resolutions = {"0.5x", "0.75x", "Native", "2x", "3x", "4x", "5x", "6x", "7x", "8x", "9x", "10x"};
+        String[] times = {"0.5", "0.75", "1.0", "2.0", "3.0", "4.0", "5.0", "6.0", "7.0", "8.0", "9.0", "10.0"};
+        int resolution = 2;
+        try {
+            double set = Double.parseDouble(setting("resolution", "1.0"));
+            resolution = set < 0.625 ? 0 : set < 1 ? 1 : (int) Math.min(Math.round(set) + 1, times.length - 1);
+        } catch (NumberFormatException ignored) {
+        }
+        page.addView(slide("Resolution", "How sharp the 3D is drawn, times the 3DS's own. Higher takes more of the GPU.",
+                resolutions, resolution, which -> putSetting("resolution", times[which])));
+        page.addView(choice("Smooth scaling", "Blends the pixels as the screens are scaled to fit. Off is sharper, with uneven pixels.",
+                new String[] {"On", "Off"}, "false".equals(setting("smooth", "true")) ? 1 : 0, true,
+                which -> putSetting("smooth", which == 0 ? "true" : "false")));
+        page.addView(heading("Speed"));
         float rate = getWindowManager().getDefaultDisplay().getRefreshRate();
         List<String> labels = new ArrayList<>(java.util.Arrays.asList("20", "30", "60")), values = new ArrayList<>(labels);
         for (int more : new int[] {90, 120}) {
@@ -5565,14 +5595,6 @@ public final class Launcher extends Activity {
         page.addView(note(LATER));
     }
 
-    private void overlays(LinearLayout page) {
-        page.addView(onOff("Show fps", "The frame rate and the temperatures.", "show_fps", false));
-        page.addView(onOff("Clock and battery", "The time and what's left of the battery, bottom left.", "show_clock", true));
-        page.addView(onOff("Shader popup", "A notice while shaders build.", "show_building", true));
-        page.addView(onOff("Saving popup", "A notice while the game saves, so you don't power off.", "show_saving", true));
-        page.addView(note(LATER));
-    }
-
     private void deleteFilters(List<File> added) {
         String[] names = new String[added.size()];
         for (int i = 0; i < names.length; i++) {
@@ -5583,7 +5605,7 @@ public final class Launcher extends Activity {
                         .setMessage("Games using a filter from it show without one.")
                         .setPositiveButton("Delete", (dialog, button) -> {
                             deleteAll(added.get(which));
-                            showSettings("Filters");
+                            showSettings("Filters and overlay");
                         })
                         .setNegativeButton("Cancel", null).show())
                 .setNegativeButton("Cancel", null).show();
@@ -5599,7 +5621,7 @@ public final class Launcher extends Activity {
         page.addView(help("To move and size them, Edit touch controls is in the menu in game, the Menu button or Back, for the way the phone is held then."));
         page.addView(describe(button(KEYBOARD, v -> showSettings(KEYBOARD)), KEYBOARD, "Which keys press the 3DS's buttons."), across());
         page.addView(heading("Sticks and buttons"));
-        page.addView(set("A/B layout", "Which way round the letters on the buttons are.", "buttons", new String[] {"Nintendo", "Xbox"}, new String[] {"\"Nintendo\"", "\"Xbox\""}, "\"Nintendo\"", true));
+        page.addView(set("A/B layout", "Default has A on the right. Inverted trades A with B, and X with Y.", "buttons", new String[] {"Default", "Inverted"}, new String[] {"\"Nintendo\"", "\"Xbox\""}, "\"Nintendo\"", true));
         page.addView(set("Left stick", "What the left stick does.", "left_stick", new String[] {"Circle pad", "D-pad", "Touch cursor", "C-stick", "Off"},
                 new String[] {"\"CirclePad\"", "\"Dpad\"", "\"Touch\"", "\"CStick\"", "\"Off\""}, "\"CirclePad\"", true));
         page.addView(set("Right stick", "What the right stick does. A shortcut switches it in game.", "right_stick", new String[] {"Touch cursor", "C-stick", "Circle pad", "D-pad", "Off"},
@@ -5792,7 +5814,7 @@ public final class Launcher extends Activity {
         return "system".equals(chosen) ? own : Drivers.label(this, chosen);
     }
 
-    private void graphics(LinearLayout page) {
+    private void driver(LinearLayout page) {
         boolean turnip = turnip(), mali = mali(), vulkan = Drivers.vulkan(this, turnip);
         String by = turnip ? "Vulkan with the built in Turnip" : "OpenGL ES with " + (ownDriver().isEmpty() ? "the device's own driver" : "the device's own driver, " + ownDriver());
         page.addView(heading(gpuName()));
@@ -5806,7 +5828,7 @@ public final class Launcher extends Activity {
                     } catch (IOException error) {
                         Toast.makeText(this, "That did not work: " + error.getMessage(), Toast.LENGTH_LONG).show();
                     }
-                    showSettings("Graphics");
+                    showSettings("API/driver");
                 }));
         if (adreno() || mali) {
             List<String> drivers = Drivers.list(this, adreno());
@@ -5825,7 +5847,7 @@ public final class Launcher extends Activity {
                         } catch (IOException error) {
                             Toast.makeText(this, "That did not work: " + error.getMessage(), Toast.LENGTH_LONG).show();
                         }
-                        showSettings("Graphics");
+                        showSettings("API/driver");
                     }));
             page.addView(row("Import driver", mali ? "A PanVK .zip for Android, 64-bit, made for this GPU, or its .so" : "A driver .zip or .so", v -> startActivityForResult(openable(), IMPORT_DRIVER)));
             if (drivers.size() > (adreno() ? 2 : 1)) {
@@ -5867,7 +5889,7 @@ public final class Launcher extends Activity {
                             } catch (IOException error) {
                                 Toast.makeText(this, "That did not work: " + error.getMessage(), Toast.LENGTH_LONG).show();
                             }
-                            showSettings("Graphics");
+                            showSettings("API/driver");
                         })
                         .setNegativeButton("Cancel", null).show())
                 .setNegativeButton("Cancel", null).show();
@@ -5967,6 +5989,75 @@ public final class Launcher extends Activity {
         page.addView(help("The last played game's logs, as pocket-native-logs.txt, to send with a report."));
     }
 
+    private void personal(LinearLayout page) {
+        boolean own = prefs().contains("accent_hue");
+        float[] at = {own ? prefs().getFloat("accent_hue", Accent.HUE) : Accent.HUE, own ? prefs().getFloat("accent_strength", Accent.STRENGTH) : Accent.STRENGTH};
+        String[] steps = percents(new String[] {"20", "30", "40", "50", "60", "70", "80", "90", "100"});
+        page.addView(heading("Accent colour"));
+        LinearLayout both = new LinearLayout(this);
+        boolean beside = controlsWide() >= 370;
+        both.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        both.setGravity(beside ? Gravity.CENTER_VERTICAL : Gravity.CENTER_HORIZONTAL);
+        both.setPadding(dp(8), 0, dp(4), 0);
+        Wheel[] wheel = new Wheel[1];
+        View[] strength = new View[1];
+        wheel[0] = new Wheel(this, at[0], at[1], (hue, strong) -> {
+            at[0] = hue;
+            at[1] = strong;
+            accent(at);
+            stepTo(strength[0], steps, at[1]);
+        });
+        strength[0] = slide("Colour strength", "Paler or stronger.", steps, strengthStep(at[1]), which -> {
+            at[1] = 0.2f + which / 10f;
+            wheel[0].place(at[0], at[1]);
+            accent(at);
+        });
+        describe(wheel[0], "Accent colour", "Drag on the wheel, or turn it with left and right on the D-pad.");
+        int size = dp(beside ? Math.min(230, controlsWide() / 2 - 8) : 210);
+        both.addView(wheel[0], new LinearLayout.LayoutParams(size, size));
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.addView(strength[0]);
+        side.addView(describe(button("Back to blue", v -> {
+            at[0] = Accent.HUE;
+            at[1] = Accent.STRENGTH;
+            accent(null);
+            wheel[0].place(at[0], at[1]);
+            stepTo(strength[0], steps, at[1]);
+        }), "Back to blue", "The colour the app comes in."), across());
+        both.addView(side, beside ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(both);
+        page.addView(heading("Movement"));
+        page.addView(choice("Menu motion", "Pages slide as you go through them. The app's own, whatever Android's animation setting is.", new String[] {"Off", "On"}, Glide.motion ? 1 : 0, true, which -> {
+            Glide.motion = which == 1;
+            prefs().edit().putBoolean("motion", Glide.motion).apply();
+        }));
+    }
+
+    private static int strengthStep(float strength) {
+        return Math.max(0, Math.min(8, Math.round(strength * 10) - 2));
+    }
+
+    /** the strength's slider and its number moved along with the wheel. */
+    private static void stepTo(View section, String[] steps, float strength) {
+        int step = strengthStep(strength);
+        ((Slider) section.findViewWithTag("slider")).show(step);
+        ((TextView) section.findViewWithTag("value")).setText(steps[step]);
+    }
+
+    /** everything in another accent, a place on the wheel, or the app's own blue for none. */
+    private void accent(float[] at) {
+        int before = Theme.LIT;
+        Theme.accent(at == null ? Theme.BLUE : Accent.of(at[0], at[1]));
+        if (at == null) {
+            prefs().edit().remove("accent_hue").remove("accent_strength").apply();
+        } else {
+            prefs().edit().putFloat("accent_hue", at[0]).putFloat("accent_strength", at[1]).apply();
+        }
+        Theme.recolor(root, before);
+        updateDeck();
+    }
+
     private void about(LinearLayout page) {
         TextView name = text("Pocket Native " + version(), 17, Color.WHITE);
         name.setPadding(dp(16), dp(16), dp(16), 0);
@@ -5981,15 +6072,6 @@ public final class Launcher extends Activity {
             page.addView(button("Look for an update", v -> update()), across());
         }
         page.addView(help("Downloads the newest release from GitHub and installs it, after asking. Your games and saves stay."));
-        page.addView(heading("This app"));
-        page.addView(choice("Tab bar", "Five to try. They all slide, and L and R go through them.", Scene.TAB_STYLES, prefs().getInt("tab_style", 0), true, which -> {
-            prefs().edit().putInt("tab_style", which).apply();
-            tabs.style(which);
-        }));
-        page.addView(choice("Menu motion", "Pages slide as you go through them. The app's own, whatever Android's animation setting is.", new String[] {"Off", "On"}, Glide.motion ? 1 : 0, true, which -> {
-            Glide.motion = which == 1;
-            prefs().edit().putBoolean("motion", Glide.motion).apply();
-        }));
     }
 
     // ---- the pages' parts
