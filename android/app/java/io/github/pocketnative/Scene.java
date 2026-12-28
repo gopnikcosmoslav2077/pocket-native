@@ -1450,6 +1450,38 @@ final class Scene {
         }
     }
 
+    // ---- the tabs' band
+
+    /**
+     * the band over the controls, u pixels to a dp, and the open tab cut out of
+     * it in the page's own colour, so that the page hangs from it: from left to
+     * right, wherever between two tabs it is on its way.
+     */
+    static void band(Canvas c, Paint p, float w, float h, float left, float right, float u) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, 0, 0, h, Theme.BAND, Theme.BAND_LOW, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(null);
+        float top = 6 * u, round = 10 * u, foot = 8 * u;
+        Path tab = new Path();
+        tab.moveTo(left - foot, h);
+        tab.quadTo(left, h, left, h - foot);
+        tab.lineTo(left, top + round);
+        tab.quadTo(left, top, left + round, top);
+        tab.lineTo(right - round, top);
+        tab.quadTo(right, top, right, top + round);
+        tab.lineTo(right, h - foot);
+        tab.quadTo(right, h, right + foot, h);
+        tab.close();
+        p.setColor(Theme.BG);
+        c.drawPath(tab, p);
+        // a lit edge along its top
+        p.setColor(Theme.LIT);
+        float middle = (left + right) / 2, half = Math.min((right - left) / 2 - round, 26 * u);
+        c.drawRoundRect(new RectF(middle - half, top, middle + half, top + 3 * u), 1.5f * u, 1.5f * u, p);
+    }
+
     // ---- pictograms, for the controls
 
     /** a small drawing of what a control is about, in a square; "4:3" and the like as that shape. */
@@ -1496,6 +1528,33 @@ final class Scene {
                 c.drawLine(12 * u, 11 * u, 12 * u, 17 * u, p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawCircle(12 * u, 7.2f * u, 1.3f * u, p);
+                break;
+            case "games":
+                for (int i = 0; i < 4; i++) {
+                    float left = (i % 2 == 0 ? 2.5f : 13.5f) * u, top = (i < 2 ? 2.5f : 13.5f) * u;
+                    c.drawRoundRect(new RectF(left, top, left + 8 * u, top + 8 * u), 2 * u, 2 * u, p);
+                }
+                break;
+            case "build": {
+                // a hammer
+                Path head = new Path();
+                head.moveTo(8.5f * u, 6.5f * u);
+                head.lineTo(12.5f * u, 2.5f * u);
+                head.lineTo(21.5f * u, 11.5f * u);
+                head.lineTo(17.5f * u, 15.5f * u);
+                head.close();
+                c.drawPath(head, p);
+                p.setStrokeWidth(3.4f * u);
+                c.drawLine(11.6f * u, 12.4f * u, 3.6f * u, 20.4f * u, p);
+                break;
+            }
+            case "settings":
+                for (int i = 0; i < 3; i++) {
+                    float line = (5 + i * 7) * u, knob = (i == 1 ? 8 : 16) * u;
+                    c.drawLine(2 * u, line, knob - 2.6f * u, line, p);
+                    c.drawLine(knob + 2.6f * u, line, 22 * u, line, p);
+                    c.drawCircle(knob, line, 2.6f * u, p);
+                }
                 break;
             case "folder": {
                 Path folder = new Path();

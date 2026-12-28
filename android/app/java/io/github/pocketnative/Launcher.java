@@ -110,7 +110,10 @@ public final class Launcher extends Activity {
     /** what the deck says while there are no games. */
     private String emptyText = "";
     private int tab = GAMES;
-    private Button[] tabs;
+    /** the band of tabs, the pages under it, and the page shown or on its way in. */
+    private TabBar tabs;
+    private FrameLayout body;
+    private View shownPage;
     /** in the bar while a newer release is out. */
     private Button updateBar;
     /** that release's version, found as the launcher opened. */
@@ -158,44 +161,37 @@ public final class Launcher extends Activity {
         controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
 
-        // the tabs in one outline, between the shoulder buttons that step through them
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        tabs = new Button[] {
-            segment("Games", v -> {
+        // the tabs, along the very top, the open one joined to its page
+        tabs = new TabBar(this, new String[] {"Games", "Build", "Settings"}, new String[] {"games", "build", "settings"}, new View.OnClickListener[] {
+            v -> {
                 shownGame = null;
                 showTab(GAMES);
                 refresh();
-            }),
-            segment("Build", v -> buildGames()),
-            segment("Settings", v -> showSettings(null)),
-        };
-        bar.addView(Theme.glyph(this, "L", false, Theme.QUIET), glyphParams(0, 8));
-        LinearLayout group = group();
-        for (Button button : tabs) {
-            group.addView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        }
-        bar.addView(group, new LinearLayout.LayoutParams(0, dp(40), 1));
+            },
+            v -> buildGames(),
+            v -> showSettings(null),
+        });
         updateBar = new Button(this);
-        Theme.mono(updateBar, Theme.LABEL, Theme.SIGNAL, true);
+        Theme.mono(updateBar, Theme.LABEL, Theme.ON_LIT, true);
         updateBar.setText("Update");
-        updateBar.setBackground(Theme.signal(this));
+        updateBar.setBackground(Theme.call(this));
         updateBar.setOnClickListener(v -> update());
         updateBar.setVisibility(View.GONE);
         updateBar.setStateListAnimator(null);
         updateBar.setMinHeight(0);
         updateBar.setMinimumHeight(0);
-        updateBar.setPadding(dp(14), 0, dp(14), 0);
-        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
-        updateParams.setMargins(dp(4), 0, 0, 0);
-        bar.addView(updateBar, updateParams);
-        bar.addView(Theme.glyph(this, "R", false, Theme.QUIET), glyphParams(8, 0));
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        barParams.setMargins(dp(10), dp(8), dp(10), dp(2));
-        controls.addView(bar, barParams);
+        updateBar.setMinWidth(0);
+        updateBar.setMinimumWidth(0);
+        updateBar.setPadding(dp(13), 0, dp(13), 0);
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        updateParams.setMargins(dp(6), 0, 0, 0);
+        tabs.beforeEnd(updateBar, updateParams);
+        controls.addView(tabs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        // a status bar, where the device shows one, is the band's too
+        getWindow().setStatusBarColor(Theme.BAND);
 
-        FrameLayout body = new FrameLayout(this);
+        body = new FrameLayout(this);
+        body.setPadding(0, dp(4), 0, 0);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         gamesPage = page;
@@ -240,12 +236,6 @@ public final class Launcher extends Activity {
         view.setScrollBarSize(dp(4));
         view.setVerticalScrollbarThumbDrawable(Theme.box(this, Theme.OUTLINE, 2));
         return view;
-    }
-
-    private LinearLayout.LayoutParams glyphParams(int left, int right) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20));
-        params.setMargins(dp(left), 0, dp(right), 0);
-        return params;
     }
 
     // ---- the deck
@@ -897,19 +887,64 @@ public final class Launcher extends Activity {
 
     /** a bar's page shown, the others hidden, its button lit. */
     private void showTab(int which) {
+        int way = Integer.signum(which - tab);
         if (which != tab) {
             focused = null;
         }
         tab = which;
-        for (int i = 0; i < tabs.length; i++) {
-            tabs[i].setSelected(i == which);
-        }
-        gamesPage.setVisibility(which == GAMES && shownGame == null ? View.VISIBLE : View.GONE);
-        gamePage.setVisibility(which == GAMES && shownGame != null ? View.VISIBLE : View.GONE);
-        buildTab.setVisibility(which == BUILD ? View.VISIBLE : View.GONE);
-        settingsPage.setVisibility(which == SETTINGS ? View.VISIBLE : View.GONE);
+        tabs.open(which, shownPage != null);
+        slideTo(which == BUILD ? buildTab : which == SETTINGS ? settingsPage : shownGame != null ? gamePage : gamesPage);
         arrange();
+        if (way != 0 && shownPage != null) {
+            deck.slide(way);
+        }
         updateDeck();
+    }
+
+    /**
+     * a page in from the side it's on, the one before out at the other: the
+     * games, a game's page past them, Build, Settings, from left to right.
+     */
+    private void slideTo(View to) {
+        View from = shownPage;
+        if (to == from) {
+            return;
+        }
+        shownPage = to;
+        List<View> pages = java.util.Arrays.asList(gamesPage, gamePage, buildTab, settingsPage);
+        for (View page : pages) {
+            page.animate().cancel();
+            page.setTranslationX(0);
+            page.setVisibility(page == to || page == from ? View.VISIBLE : View.GONE);
+        }
+        int wide = body.getWidth();
+        if (from == null || wide == 0 || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            if (from != null) {
+                from.setVisibility(View.GONE);
+            }
+            return;
+        }
+        int way = pages.indexOf(to) > pages.indexOf(from) ? 1 : -1;
+        boolean pad = from.hasFocus();
+        to.setTranslationX(way * wide);
+        // once the page is filled, for the slide not to stumble over that
+        body.post(() -> {
+            if (shownPage != to) {
+                return;
+            }
+            android.view.animation.Interpolator slowing = new android.view.animation.DecelerateInterpolator(1.5f);
+            to.animate().translationX(0).setDuration(TabBar.SLIDE).setInterpolator(slowing).withLayer();
+            from.animate().translationX(-way * wide).setDuration(TabBar.SLIDE).setInterpolator(slowing).withLayer().withEndAction(() -> {
+                if (shownPage != from) {
+                    from.setVisibility(View.GONE);
+                    from.setTranslationX(0);
+                }
+            });
+            // the D-pad goes along, off a page that's leaving
+            if (pad) {
+                to.requestFocus();
+            }
+        });
     }
 
     /** a game from a shortcut on the home screen, its folder in the extra. */
@@ -1167,8 +1202,8 @@ public final class Launcher extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
         if (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_L1 || keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1) {
-            int next = (tab + (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : tabs.length - 1)) % tabs.length;
-            tabs[next].performClick();
+            int next = (tab + (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : tabs.count() - 1)) % tabs.count();
+            tabs.press(next);
             return true;
         }
         // A on the grid, where the handheld doesn't already send it as the confirm key

@@ -55,6 +55,11 @@ final class Theme {
     static final int LIT = 0xFF4AA8FF;
     /** lit, pressed. */
     static final int LIT_PRESSED = 0xFF2F8FE8;
+    /** the tabs' band, from its top to its foot: the denim of the logo, no other control's. */
+    static final int BAND = 0xFF2747C7;
+    static final int BAND_LOW = 0xFF1D369E;
+    /** the tabs not open, on the band. */
+    static final int ON_BAND = 0xFFDCE4FF;
     /** text on lit. */
     static final int ON_LIT = 0xFF020A14;
     /** the focus ring. */
@@ -273,9 +278,33 @@ final class Theme {
         return states;
     }
 
+    /** a tab on the band, ringed inside its edges when the pad is on it. */
+    static Drawable tab(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, 0x22FFFFFF, 0, NO_RING, 8, 8));
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, 0, 0, RING_IN, 8, 8));
+        states.addState(new int[] {}, new ColorDrawable(0));
+        return states;
+    }
+
+    /** the update's button on the band: orange all over, as it calls. */
+    static Drawable call(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, SIGNAL, 0, RING_OUT, ROOM, 6));
+        states.addState(new int[] {}, shape(context, SIGNAL, 0, NO_RING, ROOM, 6));
+        return states;
+    }
+
     /** one of Scene's pictograms, dark on a lit control, else the colour given. */
     static Drawable pictogram(Context context, String kind, float sizeDp, int color) {
         return new Pictogram(kind, dp(context, sizeDp), color);
+    }
+
+    /** the same in one colour whatever its control does. */
+    static Drawable plainPictogram(Context context, String kind, float sizeDp, int color) {
+        Pictogram picture = new Pictogram(kind, dp(context, sizeDp), color);
+        picture.plain = true;
+        return picture;
     }
 
     private static final class Pictogram extends Drawable {
@@ -283,6 +312,7 @@ final class Theme {
         private final int size, color;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int ink;
+        private boolean plain;
 
         Pictogram(String kind, int size, int color) {
             this.kind = kind;
@@ -293,7 +323,7 @@ final class Theme {
 
         @Override
         public boolean isStateful() {
-            return true;
+            return !plain;
         }
 
         @Override

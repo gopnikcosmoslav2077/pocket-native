@@ -18,6 +18,8 @@ final class Deck extends View {
     private final float density;
     private Scene.Model now, before;
     private long changed;
+    /** which way the next picture comes in, or the one coming does; 0 for in place. */
+    private int next, way;
 
     Deck(Context context) {
         super(context);
@@ -29,12 +31,25 @@ final class Deck extends View {
 
     /** the picture asked for, moved to from the one shown. */
     void show(Scene.Model model) {
-        before = now;
-        now = model;
+        long time = SystemClock.uptimeMillis();
+        if (next == 0 && way != 0 && time - changed < TabBar.SLIDE) {
+            // on its way in: it goes on, as it is now
+            now = model;
+        } else {
+            before = now;
+            now = model;
+            way = before == null || !android.animation.ValueAnimator.areAnimatorsEnabled() ? 0 : next;
+            changed = time;
+        }
+        next = 0;
         now.density = density;
-        changed = SystemClock.uptimeMillis();
         setContentDescription(model.title + (model.value.isEmpty() ? "" : ", " + model.value) + ". " + model.text);
         invalidate();
+    }
+
+    /** the next picture comes in from a side, 1 for the right, in step with the controls' pages. */
+    void slide(int from) {
+        next = from;
     }
 
     @Override
@@ -44,14 +59,25 @@ final class Deck extends View {
             return;
         }
         long time = SystemClock.uptimeMillis();
-        float along = Math.min(1, (time - changed) / (float) MOVE), mix = 1 - (1 - along) * (1 - along) * (1 - along);
+        float along = Math.min(1, (time - changed) / (float) (way != 0 ? TabBar.SLIDE : MOVE)), mix = 1 - (1 - along) * (1 - along) * (1 - along);
         if (now.since > 0) {
             now.seconds = (time - now.since) / 1000;
             now.phase = time % 1200 / 1200f;
         }
         canvas.save();
         canvas.scale(density, density);
-        scene.draw(canvas, now, before, mix, getWidth() / density, getHeight() / density);
+        float wide = getWidth() / density, high = getHeight() / density;
+        if (way != 0 && along < 1) {
+            canvas.save();
+            canvas.translate(-way * wide * mix, 0);
+            scene.draw(canvas, before, null, 1, wide, high);
+            canvas.restore();
+            canvas.translate(way * wide * (1 - mix), 0);
+            canvas.clipRect(0, 0, wide, high);
+            scene.draw(canvas, now, null, 1, wide, high);
+        } else {
+            scene.draw(canvas, now, way != 0 ? null : before, mix, wide, high);
+        }
         canvas.restore();
         if (along < 1) {
             postInvalidateOnAnimation();
