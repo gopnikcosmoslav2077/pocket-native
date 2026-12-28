@@ -200,9 +200,9 @@ public final class Launcher extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         gamesPage = page;
         body.addView(page);
-        gamePage = new ScrollView(this);
+        gamePage = scroller();
         body.addView(gamePage);
-        buildPage = new ScrollView(this);
+        buildPage = scroller();
         buildTab = new LinearLayout(this);
         buildTab.setOrientation(LinearLayout.VERTICAL);
         buildTab.addView(buildPage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -211,7 +211,7 @@ public final class Launcher extends Activity {
         footerParams.setMargins(dp(10), dp(4), dp(10), dp(10));
         buildTab.addView(buildFooter, footerParams);
         body.addView(buildTab);
-        settingsPage = new ScrollView(this);
+        settingsPage = scroller();
         body.addView(settingsPage);
         controls.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         root.addView(deckHolder);
@@ -225,6 +225,21 @@ public final class Launcher extends Activity {
         Intent shortcut = getIntent();
         laidOut(() -> playShortcut(shortcut));
         lookForUpdate();
+    }
+
+    /**
+     * a page that scrolls: its edges fade where there's more, which also keeps
+     * what the D-pad is on whole and clear of them, and a thin bar says how far.
+     */
+    private ScrollView scroller() {
+        ScrollView view = new ScrollView(this);
+        view.setVerticalFadingEdgeEnabled(true);
+        view.setFadingEdgeLength(dp(28));
+        view.setVerticalScrollBarEnabled(true);
+        view.setScrollbarFadingEnabled(false);
+        view.setScrollBarSize(dp(4));
+        view.setVerticalScrollbarThumbDrawable(Theme.box(this, Theme.OUTLINE, 2));
+        return view;
     }
 
     private LinearLayout.LayoutParams glyphParams(int left, int right) {
@@ -1562,6 +1577,7 @@ public final class Launcher extends Activity {
         list.notifyDataSetChanged();
         // the build page's cards say what's built now
         shownRoms.forEach(this::dress);
+        countBuilt();
         updateDeck();
         // the games as the app's shortcuts too, for launchers that list them
         ShortcutManager shortcuts = getSystemService(ShortcutManager.class);
@@ -3185,6 +3201,7 @@ public final class Launcher extends Activity {
                 }
                 runOnUiThread(() -> {
                     dress(rom);
+                    countBuilt();
                     if (tab == BUILD && !building && android.os.SystemClock.uptimeMillis() - deckDrawn > 120) {
                         updateDeck();
                     }
@@ -3196,6 +3213,14 @@ public final class Launcher extends Activity {
                 }
             });
         }, "covers").start();
+    }
+
+    /** over a folder's games: how many of them are in the app already. */
+    private void countBuilt() {
+        if (!updating && !shownRoms.isEmpty()) {
+            long built = shownRoms.stream().filter(rom -> rom.built != null).count();
+            folderLabel.setText(built + " of " + shownRoms.size() + " in Pocket Native app");
+        }
     }
 
     /** a card's parts as its game is known now. */
@@ -3360,7 +3385,7 @@ public final class Launcher extends Activity {
                 roms.add(rom);
             }
             listHelp.setText("Tick games to build them for this device. They're your own dumps: .3ds, .cci, .cia, .zcci or .zcia, in the folder or the ones inside it. Precache works their shaders out ahead, so the first start takes longer and play doesn't stutter. Keys are for encrypted games only.");
-            folderLabel.setText(buildFolder == null ? "No folder chosen" : roms.isEmpty() ? "No 3DS games in " + folderName() : "In " + folderName());
+            folderLabel.setText(buildFolder == null ? "No folder chosen" : roms.isEmpty() ? "No 3DS games in " + folderName() : "");
         }
         // side by side where there's room, a game's updates and mods under its row
         int across = controlsWide() >= 520 ? 2 : 1;
@@ -3371,7 +3396,8 @@ public final class Launcher extends Activity {
                 line.addView(card(rom, updating && !rom.current), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             }
             if (here.size() < across) {
-                line.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+                // as tall as the row, like the cards: one of its own height would have the row take that, and squash the card
+                line.addView(new android.widget.Space(this), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             }
             romList.addView(line);
             for (Rom rom : here) {
@@ -3400,6 +3426,7 @@ public final class Launcher extends Activity {
         if (roms.isEmpty()) {
             romList.addView(nothingToBuild());
         }
+        countBuilt();
         selectAll.setEnabled(roms.size() > 1);
         selectAll.setAlpha(roms.size() > 1 ? 1f : 0.4f);
         updateStart();
