@@ -46,6 +46,24 @@ final class Scene {
         float resolution = 1;
         int solid = 20;
 
+        // Overlay's small screen, and Hybrid's third as places() leaves it
+        String corner = "BottomRight";
+        int smallSize = 35, smallSolid = 75;
+        float[] again;
+
+        // the filter, and what's over the picture while it plays
+        String filter = "";
+        boolean fps, clock = true, shaders = true, saving = true;
+        /** the part of the picture the setting is about. */
+        String mark = "";
+        /** pictures a second, 0 for as many as there are; filled in between; times as fast. */
+        int cap = 60, fast = 2;
+        boolean between;
+        /** what a stick, a button or a driver is set to, and how far, in percent. */
+        String role = "", api = "", driver = "", gpu = "";
+        int percent;
+        boolean trial;
+
         // games: their icons, null where one has none, and the one chosen
         final List<Bitmap> icons = new ArrayList<>();
         final List<String> names = new ArrayList<>();
@@ -209,13 +227,24 @@ final class Scene {
             y = lines(m.title, wide, size, Theme.TEXT, left, y, right, big ? 1 : 2, big);
             if (!m.line.isEmpty()) {
                 type(mono, 11, 0xFF8F98A6, 0.02f);
-                String under = cut(m.line, right - left);
-                if (big) {
-                    center(under, (left + right) / 2, y + 13);
-                } else {
-                    c.drawText(under, left, y + 13, p);
+                // broken between its parts where it doesn't fit, not cut
+                String rest = m.line;
+                while (!rest.isEmpty()) {
+                    String here = rest;
+                    int at = rest.length();
+                    while (p.measureText(here) > right - left && (at = here.lastIndexOf("  \u00B7  ")) > 0) {
+                        here = here.substring(0, at);
+                    }
+                    rest = here.length() < rest.length() ? rest.substring(here.length() + 5) : "";
+                    here = cut(here, right - left);
+                    if (big) {
+                        center(here, (left + right) / 2, y + 13);
+                    } else {
+                        c.drawText(here, left, y + 13, p);
+                    }
+                    y += 15;
                 }
-                y += 22;
+                y += 7;
             }
             if (!m.stats.isEmpty() && bottom - y > 34) {
                 stats(left, y + 6, right, bottom, big);
@@ -277,6 +306,30 @@ final class Scene {
             case "settings":
                 device(at, true, false);
                 break;
+            case "overlay":
+                overlay(at);
+                break;
+            case "cap":
+            case "between":
+            case "fast":
+                frames(at);
+                break;
+            case "stick":
+                stick(at);
+                break;
+            case "dead":
+                dead(at);
+                break;
+            case "letters":
+                faceButtons(at);
+                break;
+            case "cursor":
+                cursor(at);
+                break;
+            case "driver":
+                driver(at);
+                break;
+            case "layout":
             case "screens":
                 device(at, false, false);
                 break;
@@ -356,6 +409,7 @@ final class Scene {
      */
     static float[][] places(Model m) {
         boolean upright = m.orientation == 2;
+        m.again = null;
         float w = upright ? Math.min(m.mainW, m.mainH) : m.mainW, h = upright ? Math.max(m.mainW, m.mainH) : m.mainH;
         if (m.mode == STACKED || m.mode == TWO && !m.oneScreen) {
             float[][] displays = {{w, h}, {upright ? m.secondH : m.secondW, upright ? m.secondW : m.secondH}};
@@ -383,6 +437,23 @@ final class Scene {
         float[] first = m.swapped ? bottom : top, second = m.swapped ? top : bottom;
         float[] a, b;
         switch (m.layout) {
+            case "Overlay": {
+                float s = snap(m, Math.min(w / first[0], room / first[1])), big = first[0] * s, tall = 240 * s;
+                float high = tall * m.smallSize / 100, wide = high * second[0] / second[1];
+                boolean right = m.corner.endsWith("Right"), low = m.corner.startsWith("Bottom");
+                a = new float[] {right ? 0 : w - big, low ? 0 : room - tall, big, tall};
+                b = new float[] {right ? w - wide : 0, low ? room - high : 0, wide, high};
+                break;
+            }
+            case "Hybrid": {
+                float beside = Math.max(top[0], bottom[0]) / 2, s = snap(m, Math.min(w / (first[0] + beside), room / 240));
+                float left = (w - (first[0] + beside) * s) / 2, high = (room - 240 * s) / 2, x = left + first[0] * s;
+                a = new float[] {left, high, first[0] * s, 240 * s};
+                float[] upper = {x, high, top[0] * s / 2, 120 * s}, lower = {x, high + 120 * s, bottom[0] * s / 2, 120 * s};
+                b = m.swapped ? upper : lower;
+                m.again = m.swapped ? lower : upper;
+                break;
+            }
             case "TopOnly": {
                 float s = snap(m, Math.min(w / first[0], room / first[1]));
                 a = new float[] {(w - first[0] * s) / 2, (room - 240 * s) / 2, first[0] * s, 240 * s};
@@ -477,7 +548,9 @@ final class Scene {
         }
         float[][] now = places(m), then = places(was);
         String[] names = {"top", "bottom"};
-        for (int screen = 0; screen < 2; screen++) {
+        // the small screen over the big one, where one's over the other
+        for (int turn = 0; turn < 2; turn++) {
+            int screen = m.swapped ? 1 - turn : turn;
             if (now[screen] == null) {
                 continue;
             }
@@ -489,9 +562,13 @@ final class Scene {
             place.bottom = place.top + mid(from[4], to[4]) * sy;
             c.save();
             c.clipRect(on);
-            game(screen, place);
+            game(screen, place, turn == 1 && "Overlay".equals(m.layout) && !(two && !m.oneScreen) ? m.smallSolid * 255 / 100 : 255);
+            if (turn == 1 && m.again != null) {
+                float[] third = m.again;
+                game(m.swapped ? 1 : 0, new RectF(on.left + third[0] * sx, on.top + third[1] * sy, on.left + (third[0] + third[2]) * sx, on.top + (third[1] + third[3]) * sy), 255);
+            }
             c.restore();
-            if ("screens".equals(m.kind) && place.width() > 44) {
+            if (("screens".equals(m.kind) || "layout".equals(m.kind)) && place.width() > 44) {
                 tag(place.width() > 110 ? names[screen] + " screen" : names[screen], place.left + 4, place.top + 4);
             }
         }
@@ -607,13 +684,18 @@ final class Scene {
     private Bitmap[] shots = new Bitmap[2];
 
     private void game(int screen, RectF at) {
+        game(screen, at, 255);
+    }
+
+    private void game(int screen, RectF at, int solid) {
         if (shots[screen] == null) {
             shots[screen] = shot(screen, 2, 0, 0, screen == 0 ? 400 : 320, 240, true);
         }
         p.setShader(null);
-        p.setAlpha(255);
+        p.setAlpha(solid);
         p.setFilterBitmap(true);
         c.drawBitmap(shots[screen], null, at, p);
+        p.setAlpha(255);
     }
 
     /** part of a screen's picture drawn at so many times the 3DS's pixels. */
@@ -838,45 +920,329 @@ final class Scene {
         return wide;
     }
 
-    /** the picture as filters make it, in slices. */
+    /** the picture without a filter and with it, close enough to see what it does to each of the 3DS's pixels. */
     private void filters(RectF at) {
-        RectF view = fit(at, 400, 240);
-        String[] names = view.width() > 300 ? new String[] {"None", "Scanlines", "LCD grid", "Mono"} : new String[] {"None", "Lines", "Grid"};
+        boolean both = at.width() > 380 && !m.filter.isEmpty();
+        float gap = 16, wide = both ? (at.width() - gap) / 2 : at.width();
+        for (int i = both ? 0 : 1; i < 2; i++) {
+            RectF box = new RectF(at.left + (both ? i * (wide + gap) : 0), at.top, 0, at.bottom);
+            box.right = box.left + wide;
+            Bitmap drawn = filtered(i == 0 ? "" : m.filter, box);
+            c.save();
+            Path round = new Path();
+            round.addRoundRect(box, 10, 10, Path.Direction.CW);
+            c.clipPath(round);
+            p.setShader(null);
+            p.setAlpha(255);
+            p.setFilterBitmap(false);
+            c.drawBitmap(drawn, null, box, p);
+            c.restore();
+            boolean on = i == 1 && !m.filter.isEmpty();
+            stroke(on ? Theme.LIT : 0xFF59616D, on ? 2.5f : 1);
+            c.drawRoundRect(box, 10, 10, p);
+            tag(i == 0 || m.filter.isEmpty() ? "Off" : m.filter, box.left + 8, box.top + 8);
+        }
+    }
+
+    /** what frontend/src/filters does, worked out for each of this display's pixels as their shaders do, some of them, four times as large. */
+    private Bitmap filtered(String filter, RectF box) {
+        int across = Math.max(1, Math.round(box.width() * m.density / 4)), down = Math.max(1, Math.round(box.height() * m.density / 4));
+        float[] place = places(m)[0];
+        // the display's pixels to each of the 3DS's
+        float scale = Math.max(1, (place == null ? m.mainW : place[3]) / 400);
+        float wide = across / scale, high = down / scale, left = Math.max(0, Math.min(400 - wide, 351 - wide / 2)), top = Math.max(0, Math.min(240 - high, 84 - high / 2));
+        Bitmap own = shot(0, 1, left, top, (float) Math.ceil(wide) + 1, (float) Math.ceil(high) + 1, true);
+        int ow = own.getWidth(), oh = own.getHeight();
+        int[] from = new int[ow * oh], to = new int[across * down];
+        own.getPixels(from, 0, ow, 0, 0, ow, oh);
+        boolean grid = "LCD grid".equals(filter), lines = "Scanlines".equals(filter);
+        for (int y = 0; y < down; y++) {
+            float v = (y + 0.5f) / scale;
+            for (int x = 0; x < across; x++) {
+                float u = (x + 0.5f) / scale;
+                int color = from[Math.min(oh - 1, (int) v) * ow + Math.min(ow - 1, (int) u)];
+                float lit = 1;
+                if (grid) {
+                    float w = 1 / scale, a = Math.abs(u % 1 - 0.5f * w), b = Math.abs(v % 1 - 0.5f * w);
+                    float open = Math.min(Math.min(a, 1 - a) / w, 1) * Math.min(Math.min(b, 1 - b) / w, 1);
+                    lit = (1 - 0.35f * (1 - open)) * (1 + 0.35f * 0.35f);
+                } else if (lines) {
+                    float wave = 0.5f - 0.5f * (float) Math.cos(2 * Math.PI * v), light = Math.max(color >> 16 & 255, Math.max(color >> 8 & 255, color & 255)) / 255f;
+                    float dark = 1 - 0.4f * (1 - 0.5f * light);
+                    lit = (dark + (1 - dark) * wave) * (1 + 0.4f * 0.35f);
+                }
+                int out = 0xFF000000;
+                for (int part = 0; part < 24; part += 8) {
+                    out |= Math.min(255, Math.round((color >> part & 255) * lit)) << part;
+                }
+                to[y * across + x] = out;
+            }
+        }
+        return Bitmap.createBitmap(to, across, down, Bitmap.Config.ARGB_8888);
+    }
+
+    // ---- the other settings
+
+    /** the main display with what's told over a game in its corners, the one the setting is about in blue. */
+    private void overlay(RectF at) {
+        RectF glass = fit(new RectF(at.left + 9, at.top + 9, at.right - 9, at.bottom - 9), m.mainW, m.mainH);
+        shell(glass, 9);
+        float[] top = places(m)[0];
+        c.save();
+        c.clipRect(glass);
+        if (top != null) {
+            float s = glass.width() / m.mainW;
+            game(0, new RectF(glass.left + top[1] * s, glass.top + top[2] * s, glass.left + (top[1] + top[3]) * s, glass.top + (top[2] + top[4]) * s));
+        }
+        c.restore();
+        told("fps", "60 fps  48\u00B0", glass.right - 6, glass.bottom - 24, false, m.fps);
+        told("clock", "87%  20:44", glass.left + 6, glass.bottom - 24, true, m.clock);
+        told("shaders", "Shaders 12", glass.left + 6, glass.top + 6, true, m.shaders);
+        told("saving", "Saving", glass.right - 6, glass.top + 6, false, m.saving);
+    }
+
+    private void told(String which, String words, float x, float y, boolean fromLeft, boolean on) {
+        boolean about = which.equals(m.mark);
+        if (!on && !about) {
+            return;
+        }
+        type(mono, 11, about ? on ? Theme.ON_LIT : Theme.LIT : Theme.TEXT, 0);
+        float wide = p.measureText(words) + 14;
+        RectF box = new RectF(fromLeft ? x : x - wide, y, fromLeft ? x + wide : x, y + 19);
+        fill(about && on ? Theme.LIT : 0xCC0A0B0D);
+        c.drawRoundRect(box, 5, 5, p);
+        if (about && !on) {
+            stroke(Theme.LIT, 1.2f);
+            c.drawRoundRect(box, 5, 5, p);
+        }
+        type(mono, 11, about ? on ? Theme.ON_LIT : Theme.LIT : Theme.TEXT, 0);
+        c.drawText(words, box.left + 7, y + 13.5f, p);
+    }
+
+    /** a boat, small, its middle at x and its water line at y. */
+    private void boat(float x, float y, float u, int alpha, boolean made) {
+        int hull = alpha << 24 | (made ? 0x4AA8FF : 0xD8473B), sail = alpha << 24 | (made ? 0x9AD0FF : 0xFAF4E6);
+        shape(c, p, sail, x - 1 * u, y - 16 * u, x - 1 * u, y - 3 * u, x - 9 * u, y - 3 * u);
+        shape(c, p, sail, x + 1 * u, y - 13 * u, x + 1 * u, y - 3 * u, x + 7 * u, y - 3 * u);
+        shape(c, p, hull, x - 10 * u, y - 2 * u, x + 10 * u, y - 2 * u, x + 7 * u, y + 3 * u, x - 7 * u, y + 3 * u);
+    }
+
+    /** a boat going by, once for every picture shown of it; or how far it gets at the speed set. */
+    private void frames(RectF at) {
+        boolean fast = "fast".equals(m.kind);
+        int rows = fast ? 2 : 1;
+        for (int row = 0; row < rows; row++) {
+            float high = (at.height() - (rows - 1) * 12) / rows;
+            RectF sea = new RectF(at.left, at.top + row * (high + 12), at.right, at.top + row * (high + 12) + high);
+            c.save();
+            Path round = new Path();
+            round.addRoundRect(sea, 10, 10, Path.Direction.CW);
+            c.clipPath(round);
+            gradient(0, sea.top, 0, sea.bottom, 0xFF17324A, 0xFF10202F);
+            c.drawRect(sea, p);
+            p.setShader(null);
+            float line = sea.top + sea.height() * (fast ? 0.68f : 0.62f), u = Math.min(high / 34, at.width() / 150);
+            fill(0xFF1D5578);
+            c.drawRect(sea.left, line, sea.right, sea.bottom, p);
+            float from = sea.left + 14 * u, to = sea.right - 14 * u;
+            if (fast) {
+                int times = row == 0 ? 1 : m.fast == 0 ? 5 : m.fast;
+                float gone = from + (to - from) * times / 5f;
+                for (int i = times * 4; i >= 0; i--) {
+                    boat(from + (gone - from) * i / (times * 4), line, u, i == times * 4 ? 255 : 26 + 60 * i / (times * 4), false);
+                }
+                c.restore();
+                type(wide, 18, row == 0 ? Theme.QUIET : Theme.LIT, 0.04f);
+                c.drawText(row == 0 ? "1x" : m.fast == 0 ? "As fast as it goes" : m.fast + "x", sea.left + 12, sea.top + 24, p);
+            } else {
+                // the pictures shown in a tenth of a second or so
+                int shown = Math.max(2, Math.round((m.cap == 0 ? 120 : m.cap) / 6f)), own = m.between ? Math.max(2, Math.min(shown, 5)) : shown;
+                int all = m.between ? (own - 1) * Math.max(2, Math.round((shown - 1f) / (own - 1))) : shown - 1;
+                for (int i = 0; i <= all; i++) {
+                    boolean made = m.between && i % (all / (own - 1)) != 0;
+                    boat(from + (to - from) * i / all, line - (float) Math.sin(i * Math.PI / all) * 9 * u, u, i == all ? 255 : made ? 190 : 150, made);
+                }
+                c.restore();
+                type(mono, 11, Theme.QUIET, 0);
+                boolean room = at.width() > 380;
+                c.drawText(m.between ? room ? "red: the game's own pictures   blue: added between" : "blue: added between" : room ? "every picture shown in a sixth of a second" : "in a sixth of a second", sea.left + 12, sea.bottom - 10, p);
+            }
+            stroke(0xFF59616D, 1);
+            c.drawRoundRect(sea, 10, 10, p);
+        }
+    }
+
+    /** a stick, and what it does. */
+    private void stick(RectF at) {
+        boolean flat = at.width() > at.height() * 1.25f;
+        float r = flat ? Math.min(at.height() * 0.42f, at.width() * 0.2f) : Math.min(at.height() * 0.3f, at.width() * 0.3f);
+        float x = flat ? at.left + at.width() * 0.25f : at.centerX(), y = flat ? at.centerY() : at.top + r + 6;
+        boolean pad = "D-pad".equals(m.mark), off = "Off".equals(m.role);
+        fill(0xFF1B1E23);
+        c.drawCircle(x, y, r, p);
+        stroke(0xFF59616D, 1.5f);
+        c.drawCircle(x, y, r, p);
+        if (pad) {
+            fill(0xFF3A404A);
+            c.drawRoundRect(new RectF(x - r * 0.62f, y - r * 0.2f, x + r * 0.62f, y + r * 0.2f), 5, 5, p);
+            c.drawRoundRect(new RectF(x - r * 0.2f, y - r * 0.62f, x + r * 0.2f, y + r * 0.62f), 5, 5, p);
+            fill(off ? 0xFF59616D : Theme.LIT);
+            c.drawRoundRect(new RectF(x + r * 0.24f, y - r * 0.2f, x + r * 0.62f, y + r * 0.2f), 5, 5, p);
+        } else {
+            fill(0xFF2C3037);
+            c.drawCircle(x, y, r * 0.72f, p);
+            fill(off ? 0xFF59616D : Theme.LIT);
+            c.drawCircle(x + (off ? 0 : r * 0.3f), y - (off ? 0 : r * 0.2f), r * 0.44f, p);
+        }
+        // what comes of it, on the screen it's for
+        RectF view = flat ? fit(new RectF(at.left + at.width() * 0.5f, at.top, at.right, at.bottom), 320, 240) : fit(new RectF(at.left, y + r + 14, at.right, at.bottom), 320, 240);
+        boolean pointer = m.role.startsWith("Touch");
+        c.save();
+        c.clipRect(view);
+        if (pointer) {
+            game(1, view);
+        } else {
+            fill(0xFF12161C);
+            c.drawRect(view, p);
+        }
+        c.restore();
+        stroke(off ? 0xFF353B44 : Theme.LIT, 2);
+        c.drawRoundRect(view, 6, 6, p);
+        if (pointer) {
+            pointer(view.left + view.width() * 0.55f, view.top + view.height() * 0.62f, view.height() / 130);
+        } else {
+            type(wide, Math.min(26, view.width() / 7), off ? Theme.QUIET : Theme.TEXT, 0.04f);
+            center(m.role.toUpperCase(java.util.Locale.ROOT), view.centerX(), view.centerY() + 9);
+        }
+    }
+
+    private void pointer(float x, float y, float u) {
+        Path arrow = new Path();
+        arrow.moveTo(x, y);
+        arrow.lineTo(x, y + 26 * u);
+        arrow.lineTo(x + 7 * u, y + 20 * u);
+        arrow.lineTo(x + 18 * u, y + 19 * u);
+        arrow.close();
+        fill(0xFFFFFFFF);
+        c.drawPath(arrow, p);
+        stroke(0xFF0A0B0D, 1.6f * u);
+        c.drawPath(arrow, p);
+    }
+
+    /** a stick's travel, the middle of it that doesn't count, and how far it's drifted here. */
+    private void dead(RectF at) {
+        float r = Math.min(at.width(), at.height()) * 0.47f, x = at.centerX(), y = at.centerY(), share = mid(was.percent, m.percent) / 100f;
+        fill(0xFF14202E);
+        c.drawCircle(x, y, r, p);
+        stroke(Theme.LIT, 2);
+        c.drawCircle(x, y, r, p);
+        stroke(0xFF2C3037, 1);
+        c.drawLine(x - r, y, x + r, y, p);
+        c.drawLine(x, y - r, x, y + r, p);
+        fill(0x55FF6A2B);
+        c.drawCircle(x, y, r * share, p);
+        stroke(Theme.SIGNAL, 1.6f);
+        c.drawCircle(x, y, r * share, p);
+        // a stick let go of, not quite in the middle
+        boolean still = share > 0.075f;
+        fill(still ? 0xFFF3F5F8 : Theme.LIT);
+        c.drawCircle(x + r * 0.055f, y - r * 0.045f, Math.max(4, r * 0.035f), p);
+        type(mono, 12, still ? Theme.QUIET : Theme.SIGNAL, 0);
+        String said = still ? "stands still" : "drifts";
+        if (at.width() - 2 * r > 330) {
+            c.drawText(said, x + r + 18, y + 4, p);
+        } else {
+            center(said, x, y + r * 0.6f);
+        }
+    }
+
+    /** the four buttons with the letters they have. */
+    private void faceButtons(RectF at) {
+        String[] names = m.role.startsWith("X") ? new String[] {"Y", "X", "B", "A"} : new String[] {"X", "Y", "A", "B"};
+        float r = Math.min(at.width(), at.height()) * 0.17f, off = r * 1.62f;
+        float[][] spots = {{0, -1}, {-1, 0}, {1, 0}, {0, 1}};
+        for (int i = 0; i < 4; i++) {
+            float x = at.centerX() + spots[i][0] * off, y = at.centerY() + spots[i][1] * off;
+            boolean main = "A".equals(names[i]);
+            fill(main ? Theme.LIT : 0xFF20242B);
+            c.drawCircle(x, y, r, p);
+            stroke(main ? Theme.LIT : 0xFF59616D, 1.5f);
+            c.drawCircle(x, y, r, p);
+            type(wide, r * 1.05f, main ? Theme.ON_LIT : Theme.TEXT, 0);
+            center(names[i], x, y + r * 0.38f);
+        }
+    }
+
+    /** the touch cursor over the bottom screen, and how far it goes in the same time. */
+    private void cursor(RectF at) {
+        RectF view = fit(at, 320, 240);
         c.save();
         Path round = new Path();
         round.addRoundRect(view, 10, 10, Path.Direction.CW);
         c.clipPath(round);
-        game(0, view);
-        float each = view.width() / names.length;
-        for (int i = 1; i < names.length; i++) {
-            RectF part = new RectF(view.left + i * each, view.top, view.left + (i + 1) * each, view.bottom);
-            if (i == 1 || i == 2) {
-                fill(0x70000000);
-                for (float y = part.top; y < part.bottom; y += 4) {
-                    c.drawRect(part.left, y, part.right, y + (i == 1 ? 2 : 1), p);
-                }
-            }
-            if (i == 2) {
-                for (float x = part.left; x < part.right; x += 4) {
-                    c.drawRect(x, part.top, x + 1, part.bottom, p);
-                }
-            }
-            if (i == 3) {
-                fill(0xB84E6B45);
-                c.drawRect(part, p);
-            }
-            fill(0xFFF3F5F8);
-            c.drawRect(part.left - 0.75f, part.top, part.left + 0.75f, part.bottom, p);
-        }
+        game(1, view);
         c.restore();
-        for (int i = 0; i < names.length; i++) {
-            tag(names[i], view.left + i * each + 7, view.bottom - 26);
-        }
         stroke(0xFF59616D, 1);
         c.drawRoundRect(view, 10, 10, p);
+        if ("Hidden".equals(m.role)) {
+            return;
+        }
+        float reach = "Slow".equals(m.role) ? 0.2f : "Fast".equals(m.role) ? 0.66f : 0.42f, u = view.height() / 130, x = view.left + view.width() * 0.16f, y = view.top + view.height() * 0.66f;
+        for (int i = 0; i < 5; i++) {
+            fill((40 + i * 36) << 24 | 0x0047EF);
+            c.drawCircle(x + view.width() * reach * i / 5, y - view.height() * reach * 0.5f * i / 5, 2.6f * u, p);
+        }
+        pointer(x + view.width() * reach, y - view.height() * reach * 0.5f, u);
     }
 
-    // ---- the other settings
+    /** what a picture goes through to the GPU, the driver lit. */
+    private void driver(RectF at) {
+        boolean flat = at.width() > 420;
+        String[] over = {"Game", "Draws with", "Driver", "GPU"}, names = {"3DS game", m.trial && at.width() < 270 ? m.api + ", trial" : m.api, m.driver, m.gpu};
+        float gap = flat ? 22 : 12, w = flat ? (at.width() - 3 * gap) / 4 : at.width(), h = flat ? Math.min(at.height(), 128) : (at.height() - 3 * gap) / 4;
+        for (int i = 0; i < 4; i++) {
+            RectF box = flat ? new RectF(at.left + i * (w + gap), at.centerY() - h / 2, at.left + i * (w + gap) + w, at.centerY() + h / 2)
+                    : new RectF(at.left, at.top + i * (h + gap), at.right, at.top + i * (h + gap) + h);
+            boolean lit = i == 2;
+            if (i > 0) {
+                stroke(Theme.LIT, 2.5f);
+                if (flat) {
+                    c.drawLine(box.left - gap, box.centerY(), box.left, box.centerY(), p);
+                } else {
+                    c.drawLine(box.centerX(), box.top - gap, box.centerX(), box.top, p);
+                }
+            }
+            fill(lit ? Theme.LIT : 0xFF1B1E23);
+            c.drawRoundRect(box, 10, 10, p);
+            stroke(lit ? Theme.LIT : 0xFF59616D, 1);
+            c.drawRoundRect(box, 10, 10, p);
+            type(mono, 10, lit ? 0xFF0B3A66 : Theme.QUIET, 0.08f);
+            c.drawText(over[i].toUpperCase(java.util.Locale.ROOT), box.left + 12, flat ? box.top + 18 : box.centerY() + 4, p);
+            if (flat) {
+                lines(names[i], wide, 18, lit ? Theme.ON_LIT : Theme.TEXT, box.left + 12, box.top + 30, box.right - 8, 4, false);
+            } else {
+                type(wide, 17, lit ? Theme.ON_LIT : Theme.TEXT, 0.02f);
+                float from = box.left + 86;
+                if (p.measureText(names[i]) <= box.right - 8 - from) {
+                    c.drawText(names[i], from, box.centerY() + 6, p);
+                } else {
+                    lines(names[i], wide, 13, lit ? Theme.ON_LIT : Theme.TEXT, from, box.centerY() - 17, box.right - 6, 2, false);
+                }
+            }
+        }
+        if (m.trial && at.width() >= 270) {
+            type(mono, 11, Theme.SIGNAL, 0.12f);
+            String said = "EXPERIMENTAL";
+            float x = flat ? at.left + 2 * (w + gap) : at.right - p.measureText(said) - 26, y = flat ? at.centerY() + h / 2 + 10 : at.top + h + gap + (h - 18) / 2, tall = flat ? 20 : 18;
+            float long_ = p.measureText(said) + 16;
+            fill(Theme.PANEL);
+            c.drawRoundRect(new RectF(x, y, x + long_, y + tall), 5, 5, p);
+            stroke(Theme.SIGNAL, 1);
+            c.drawRoundRect(new RectF(x, y, x + long_, y + tall), 5, 5, p);
+            type(mono, 11, Theme.SIGNAL, 0.12f);
+            c.drawText(said, x + 8, y + tall - 5.5f, p);
+        }
+    }
 
     private void keyboard(RectF at) {
         String[] rows = {"1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
@@ -1454,100 +1820,171 @@ final class Scene {
 
     /** the room L and R have at the tab bar's ends, in dp. */
     static final float TAB_END = 42;
+    /** the ways the tab bar can look, to try. */
+    static final String[] TAB_STYLES = {"Scale", "Block", "Dial", "Line", "Keys"};
 
-    /**
-     * the tab bar, u pixels to a dp: the names, small, and the open one's pane
-     * of glass, a folder's tab hanging from the page over it, at so many tabs
-     * from the first. What it lies over shows through, brighter.
-     */
-    static void tabs(Canvas c, Paint p, Typeface face, Typeface keys, String[] names, float at, boolean focused, float w, float h, float u, float type) {
-        p.setAntiAlias(true);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, 0, w, 0, 0xFF14243C, 0xFF1C1E3A, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h, p);
-        p.setShader(new LinearGradient(0, 0, 0, h, 0x66000000, 0x00000000, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h, p);
-        p.setShader(null);
-        float end = TAB_END * u, each = (w - 2 * end) / names.length;
-        float left = end + at * each + 3 * u, right = left + each - 6 * u, low = h - 5 * u, round = 11 * u, foot = 9 * u;
-
-        // the pane: flared where it leaves the page, round at its foot
-        Path pane = new Path();
-        pane.moveTo(left - foot, 0);
-        pane.quadTo(left, 0, left, foot);
-        pane.lineTo(left, low - round);
-        pane.quadTo(left, low, left + round, low);
-        pane.lineTo(right - round, low);
-        pane.quadTo(right, low, right, low - round);
-        pane.lineTo(right, foot);
-        pane.quadTo(right, 0, right + foot, 0);
-        Path glass = new Path();
-        glass.moveTo(left - foot, 0);
-        glass.quadTo(left, 0, left, foot);
-        glass.lineTo(left, low - round);
-        glass.quadTo(left, low, left + round, low);
-        glass.lineTo(right - round, low);
-        glass.quadTo(right, low, right, low - round);
-        glass.lineTo(right, foot);
-        glass.quadTo(right, 0, right + foot, 0);
-        glass.close();
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, 0, 0, low, 0x2EBFDCFF, 0x5C6FB4FF, Shader.TileMode.CLAMP));
-        c.drawPath(glass, p);
-        p.setShader(null);
-        // light across it, falling the same way wherever it goes: it moves over the glass as the glass moves
-        c.save();
-        c.clipPath(glass);
-        float over = left + (right - left) * (0.72f - 0.22f * at);
-        for (int i = 0; i < 2; i++) {
-            float from = over + i * 26 * u, wide = (i == 0 ? 17 : 5) * u;
-            Path ray = new Path();
-            ray.moveTo(from, 0);
-            ray.lineTo(from + wide, 0);
-            ray.lineTo(from + wide - 16 * u, h);
-            ray.lineTo(from - 16 * u, h);
-            ray.close();
-            p.setColor(0x1CFFFFFF);
-            c.drawPath(ray, p);
+    /** a tab's sides on the bar, the open one wider where the style has it so. */
+    static float[] tabSides(int style, int tab, int count, float at, float w, float u) {
+        float end = TAB_END * u, room = w - 2 * end;
+        if (style != 4) {
+            return new float[] {end + tab * room / count, end + (tab + 1) * room / count};
         }
-        c.restore();
+        float small = Math.min(room / count, 74 * u), extra = room - small * count, left = end;
+        for (int i = 0; i < tab; i++) {
+            left += small + extra * Math.max(0, 1 - Math.abs(at - i));
+        }
+        return new float[] {left, left + small + extra * Math.max(0, 1 - Math.abs(at - tab))};
+    }
 
-        // the names, under the glass: as bright as it's near them
+    /** the tab bar, u pixels to a dp, at so many tabs from the first: between two while it's going. */
+    static void tabs(Canvas c, Paint p, int style, Typeface face, Typeface keys, String[] names, String[] pictures, float at, boolean focused, float w, float h, float u, float type) {
+        p.setAntiAlias(true);
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Theme.BG);
+        c.drawRect(0, 0, w, h, p);
+        float end = TAB_END * u, each = (w - 2 * end) / names.length, middle = h / 2 + type * 0.37f;
+        float open = end + (at + 0.5f) * each;
+        String[] words = new String[names.length];
+        float[] long_ = new float[names.length];
         p.setTypeface(face);
         p.setTextSize(type);
         p.setLetterSpacing(0.1f);
         for (int i = 0; i < names.length; i++) {
-            float near = Math.max(0, 1 - Math.abs(at - i));
-            String name = names[i].toUpperCase(java.util.Locale.ROOT);
-            p.setColor(blend(0xFF97A2B6, 0xFFFFFFFF, near));
-            c.drawText(name, end + (i + 0.5f) * each - p.measureText(name) / 2, low / 2 + type * 0.37f, p);
+            words[i] = names[i].toUpperCase(java.util.Locale.ROOT);
+            long_[i] = p.measureText(words[i]) - 0.1f * type;
         }
-
-        // the page's edge, open where the glass hangs from it, and the glass's own
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1, u));
-        p.setColor(0xFF4A5B78);
-        c.drawLine(0, 0.5f * u, left - foot, 0.5f * u, p);
-        c.drawLine(right + foot, 0.5f * u, w, 0.5f * u, p);
-        p.setShader(new LinearGradient(0, 0, 0, low, 0xFF4A5B78, 0xE6CFE6FF, Shader.TileMode.CLAMP));
-        p.setStrokeWidth(Math.max(1, 1.2f * u));
-        c.drawPath(pane, p);
-        p.setShader(null);
+        int under = Math.max(0, Math.min(names.length - 2, (int) Math.floor(at)));
+        float along = at - under, word = long_[under] + (long_[under + 1] - long_[under]) * along;
+        RectF ring = new RectF(open - each / 2 + 5 * u, 4 * u, open + each / 2 - 5 * u, h - 4 * u);
+        switch (style) {
+            case 0: {
+                // a scale ruled along the bar, its strokes rising where the open tab is, like a needle going by
+                float step = 7 * u;
+                int strokes = (int) Math.floor((w - 2 * end) / step);
+                float first = w / 2 - strokes / 2 * step;
+                for (int i = 0; i <= strokes; i++) {
+                    float x = first + i * step, far = Math.abs(x - open) / (each * 0.5f), rise = far >= 1 ? 0 : (float) (0.5 + 0.5 * Math.cos(Math.PI * far));
+                    p.setColor(blend(0xFF343A44, Theme.LIT, rise));
+                    c.drawRect(x - 0.6f * u, 0, x + 0.6f * u, (3.5f + 6.5f * rise) * u, p);
+                }
+                p.setColor(Theme.TEXT);
+                c.drawRect(open - u, 0, open + u, 13 * u, p);
+                middle = h - 8.5f * u;
+                ring = new RectF(open - word / 2 - 11 * u, 14.5f * u, open + word / 2 + 11 * u, h - 1.5f * u);
+                break;
+            }
+            case 1: {
+                // the outline the buttons have, a lit block sliding in it
+                RectF frame = new RectF(end, 5 * u, w - end, h - 5 * u), block = new RectF(open - each / 2, 5 * u, open + each / 2, h - 5 * u);
+                p.setColor(Theme.LIT);
+                c.drawRoundRect(block, 7 * u, 7 * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(u);
+                p.setColor(Theme.OUTLINE);
+                c.drawRoundRect(frame, 7 * u, 7 * u, p);
+                p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            case 2: {
+                // the names on a dial turning past a window in the middle
+                p.setColor(0xFF343A44);
+                c.drawRect(0, 0, w, u, p);
+                float space = Math.min(each, 150 * u);
+                c.save();
+                c.clipRect(end, 0, w - end, h);
+                for (int i = 0; i < names.length; i++) {
+                    float off = i - at, near = Math.max(0, 1 - Math.abs(off));
+                    p.setTextSize(type * (1 + 0.35f * near));
+                    p.setColor(blend(0x006B7482, 0xFF6B7482, Math.max(0, Math.min(1, 1.9f - Math.abs(off)))));
+                    if (near > 0) {
+                        p.setColor(blend(0xFF6B7482, Theme.TEXT, near));
+                    }
+                    c.drawText(words[i], w / 2 + off * space - p.measureText(words[i]) / 2, h / 2 + type * (1 + 0.35f * near) * 0.37f, p);
+                }
+                c.restore();
+                p.setColor(Theme.LIT);
+                float half = word * 0.675f + 13 * u;
+                // gone while the names pass them
+                p.setAlpha(Math.round(255 * Math.max(0, 1 - 5 * Math.abs(at - Math.round(at)))));
+                for (int side = -1; side <= 1; side += 2) {
+                    Path mark = new Path();
+                    float x = w / 2 + side * half;
+                    mark.moveTo(x, h / 2 - 5 * u);
+                    mark.lineTo(x + side * 6 * u, h / 2);
+                    mark.lineTo(x, h / 2 + 5 * u);
+                    mark.close();
+                    c.drawPath(mark, p);
+                }
+                ring = new RectF(w / 2 - half - 9 * u, 5 * u, w / 2 + half + 9 * u, h - 5 * u);
+                break;
+            }
+            case 3:
+                // nothing but the names, and a line the open one's length
+                p.setColor(0xFF23272E);
+                c.drawRect(0, 0, w, u, p);
+                p.setColor(Theme.LIT);
+                c.drawRect(open - word / 2, 0, open + word / 2, 3 * u, p);
+                break;
+            default:
+                // three keys, the open one drawn out for its name
+                for (int i = 0; i < names.length; i++) {
+                    float[] sides = tabSides(4, i, names.length, at, w, u);
+                    float near = Math.max(0, 1 - Math.abs(at - i));
+                    RectF key = new RectF(sides[0] + 3 * u, 5 * u, sides[1] - 3 * u, h - 5 * u);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(blend(Theme.SURFACE, Theme.LIT, near));
+                    c.drawRoundRect(key, 7 * u, 7 * u, p);
+                    float side = 16 * u, shown = near > 0.35f ? (near - 0.35f) / 0.65f : 0, all = side + (long_[i] + 8 * u) * shown, x = key.centerX() - all / 2;
+                    int ink = near > 0.42f ? Theme.ON_LIT : Theme.QUIET;
+                    pictogram(c, p, pictures[i], x, h / 2 - side / 2, side, ink);
+                    p.setStyle(Paint.Style.FILL);
+                    if (shown > 0) {
+                        c.save();
+                        c.clipRect(key);
+                        p.setColor(Math.round(255 * shown) << 24 | ink & 0xFFFFFF);
+                        c.drawText(words[i], x + side + 8 * u, middle, p);
+                        c.restore();
+                    }
+                    if (i == Math.round(at)) {
+                        ring = new RectF(key.left + 2 * u, key.top + 2 * u, key.right - 2 * u, key.bottom - 2 * u);
+                    }
+                }
+        }
+        if (style == 0 || style == 1 || style == 3) {
+            for (int pass = 0; pass < (style == 1 ? 2 : 1); pass++) {
+                c.save();
+                if (pass == 1) {
+                    // dark where the block is behind them, to the pixel
+                    c.clipRect(open - each / 2, 0, open + each / 2, h);
+                }
+                for (int i = 0; i < names.length; i++) {
+                    float near = Math.max(0, 1 - Math.abs(at - i));
+                    p.setColor(pass == 1 ? Theme.ON_LIT : style == 1 ? Theme.QUIET : blend(0xFF8A94A3, Theme.TEXT, near));
+                    c.drawText(words[i], end + (i + 0.5f) * each - long_[i] / 2, middle, p);
+                }
+                c.restore();
+            }
+        }
         if (focused) {
-            p.setColor(Theme.FOCUS);
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(style == 1 || style == 4 ? Theme.BG : Theme.FOCUS);
             p.setStrokeWidth(2 * u);
-            c.drawRoundRect(new RectF(left + 4 * u, 4 * u, right - 4 * u, low - 4 * u), 8 * u, 8 * u, p);
+            c.drawRoundRect(ring, 5 * u, 5 * u, p);
+            if (style == 1 || style == 4) {
+                p.setColor(Theme.FOCUS);
+                RectF outer = new RectF(ring.left - 3 * u, ring.top - 3 * u, ring.right + 3 * u, ring.bottom + 3 * u);
+                c.drawRoundRect(outer, 8 * u, 8 * u, p);
+            }
         }
-
         // L and R
         p.setLetterSpacing(0);
         p.setTypeface(keys);
         for (int i = 0; i < 2; i++) {
-            float x = i == 0 ? 11 * u : w - 29 * u, y = low / 2 - 8.5f * u;
+            float x = i == 0 ? 11 * u : w - 29 * u, y = h / 2 - 8.5f * u;
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.4f * u);
-            p.setColor(0xFF97A2B6);
+            p.setColor(0xFF8A94A3);
             c.drawRoundRect(new RectF(x, y, x + 18 * u, y + 17 * u), 5 * u, 5 * u, p);
             p.setStyle(Paint.Style.FILL);
             p.setTextSize(10.5f * u);
@@ -1611,6 +2048,54 @@ final class Scene {
                 c.drawLine(12 * u, 11 * u, 12 * u, 17 * u, p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawCircle(12 * u, 7.2f * u, 1.3f * u, p);
+                break;
+            case "games":
+                for (int i = 0; i < 4; i++) {
+                    float left = (i % 2 == 0 ? 2.5f : 13.5f) * u, top = (i < 2 ? 2.5f : 13.5f) * u;
+                    c.drawRoundRect(new RectF(left, top, left + 8 * u, top + 8 * u), 2 * u, 2 * u, p);
+                }
+                break;
+            case "build": {
+                Path head = new Path();
+                head.moveTo(8.5f * u, 6.5f * u);
+                head.lineTo(12.5f * u, 2.5f * u);
+                head.lineTo(21.5f * u, 11.5f * u);
+                head.lineTo(17.5f * u, 15.5f * u);
+                head.close();
+                c.drawPath(head, p);
+                p.setStrokeWidth(3.4f * u);
+                c.drawLine(11.6f * u, 12.4f * u, 3.6f * u, 20.4f * u, p);
+                break;
+            }
+            case "settings":
+                for (int i = 0; i < 3; i++) {
+                    float line = (5 + i * 7) * u, knob = (i == 1 ? 8 : 16) * u;
+                    c.drawLine(2 * u, line, knob - 2.6f * u, line, p);
+                    c.drawLine(knob + 2.6f * u, line, 22 * u, line, p);
+                    c.drawCircle(knob, line, 2.6f * u, p);
+                }
+                break;
+            case "speed":
+                c.drawArc(new RectF(2 * u, 4 * u, 22 * u, 24 * u), 180, 180, false, p);
+                c.drawLine(12 * u, 14 * u, 17 * u, 8.5f * u, p);
+                c.drawLine(2 * u, 19 * u, 22 * u, 19 * u, p);
+                break;
+            case "overlay":
+                c.drawRoundRect(new RectF(2 * u, 4 * u, 22 * u, 20 * u), 2 * u, 2 * u, p);
+                c.drawLine(5.5f * u, 16.5f * u, 9.5f * u, 16.5f * u, p);
+                c.drawLine(15 * u, 16.5f * u, 18.5f * u, 16.5f * u, p);
+                c.drawLine(15 * u, 7.5f * u, 18.5f * u, 7.5f * u, p);
+                break;
+            case "chip":
+                c.drawRoundRect(new RectF(5 * u, 5 * u, 19 * u, 19 * u), 2 * u, 2 * u, p);
+                c.drawRect(9.5f * u, 9.5f * u, 14.5f * u, 14.5f * u, p);
+                for (int i = 0; i < 3; i++) {
+                    float leg = (8 + i * 4) * u;
+                    c.drawLine(leg, 2 * u, leg, 5 * u, p);
+                    c.drawLine(leg, 19 * u, leg, 22 * u, p);
+                    c.drawLine(2 * u, leg, 5 * u, leg, p);
+                    c.drawLine(19 * u, leg, 22 * u, leg, p);
+                }
                 break;
             case "folder": {
                 Path folder = new Path();
