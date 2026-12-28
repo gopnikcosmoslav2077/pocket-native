@@ -80,6 +80,7 @@ final class Flood {
         // a thread is a pixel on a handheld's display, more on a dense one, or it's not seen at all
         int thread = Math.max(1, Math.round(density * 0.7f));
         if (cloth.getShader() == null) {
+            cloth.setFilterBitmap(false);
             cloth.setShader(new BitmapShader(weave(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
         }
         c.save();

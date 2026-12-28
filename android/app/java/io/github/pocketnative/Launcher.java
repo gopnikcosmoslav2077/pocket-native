@@ -179,6 +179,7 @@ public final class Launcher extends Activity {
         root.addView(controls);
 
         setContentView(root);
+        dyed();
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> focusOn(now));
         showTab(GAMES);
         refresh();
@@ -287,8 +288,7 @@ public final class Launcher extends Activity {
         }
         if (shownPage == null || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             Theme.flood(toBg, toInk);
-            redraw(root);
-            deck.invalidate();
+            dyed();
             return;
         }
         dyeing = android.animation.ValueAnimator.ofFloat(0, 1);
@@ -296,13 +296,22 @@ public final class Launcher extends Activity {
         dyeing.addUpdateListener(value -> {
             float by = (Float) value.getAnimatedValue();
             Theme.flood(Poster.mix(fromBg, toBg, by), Poster.mix(fromInk, toInk, by));
-            redraw(root);
-            deck.invalidate();
+            dyed();
         });
         dyeing.start();
     }
 
-    /** everything drawn again in the colours as they are. */
+    /** the colours changed: all of it drawn again, the system's bars with it where the device shows them. */
+    private void dyed() {
+        redraw(root);
+        deck.invalidate();
+        getWindow().setStatusBarColor(Theme.BG);
+        getWindow().setNavigationBarColor(Theme.BG);
+        int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR, now = root.getSystemUiVisibility();
+        root.setSystemUiVisibility(Theme.pale() ? now | light : now & ~light);
+    }
+
+    /** a view and all in it drawn again. */
     private static void redraw(View view) {
         view.invalidate();
         if (view instanceof ViewGroup) {
@@ -514,6 +523,7 @@ public final class Launcher extends Activity {
         if (found != focused) {
             focused = found;
             focusedView = on;
+            lastCover = on instanceof Parts.Cover ? (Parts.Cover) on : lastCover;
             updateDeck();
         }
     }
@@ -1157,6 +1167,13 @@ public final class Launcher extends Activity {
             case android.view.KeyEvent.KEYCODE_BUTTON_L1:
             case android.view.KeyEvent.KEYCODE_BUTTON_R1:
                 openTab((tab + (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : TABS.length - 1)) % TABS.length);
+                return true;
+            case android.view.KeyEvent.KEYCODE_BUTTON_A:
+                // where the handheld doesn't already send it as the confirm key
+                View on = getCurrentFocus();
+                if (event.getRepeatCount() == 0 && (on instanceof Parts.Row || on instanceof Parts.Cover)) {
+                    on.performClick();
+                }
                 return true;
             case android.view.KeyEvent.KEYCODE_BUTTON_START:
                 if (tab == BUILD && queueDone && !building) {
@@ -2843,6 +2860,8 @@ public final class Launcher extends Activity {
         for (View each : new View[] {buildView, buildNone, buildPick}) {
             each.setVisibility(each == shown ? View.VISIBLE : View.GONE);
         }
+        buildFoot.name = deckUp() || focused == null ? "" : focused.title;
+        buildFoot.invalidate();
         if (going) {
             buildView.show(m);
         } else if (none) {
@@ -2859,17 +2878,27 @@ public final class Launcher extends Activity {
         }
     }
 
-    /** the D-pad to where it's wanted: the first game, or the one thing there is to do. */
+    /** the D-pad to where it's wanted: the game it was on, or the first, or the one thing there is to do. */
     private void focusBuild() {
-        if (romList == null || buildTab.findFocus() != null) {
+        if (romList == null) {
             return;
         }
-        if (buildPick.getVisibility() == View.VISIBLE && !shownRoms.isEmpty() && shownRoms.get(0).cover != null) {
-            shownRoms.get(0).cover.requestFocus();
+        View on = buildTab.findFocus();
+        if (on instanceof Parts.Cover || on instanceof Parts.Row) {
+            // there already, though the deck may have forgotten while another tab was open
+            focusOn(on);
+        } else if (buildPick.getVisibility() == View.VISIBLE && !shownRoms.isEmpty()) {
+            Parts.Cover to = shownRoms.get(0).cover;
+            for (Rom rom : shownRoms) {
+                to = rom.cover == lastCover ? lastCover : to;
+            }
+            to.requestFocus();
         } else if (buildNone.getVisibility() == View.VISIBLE) {
             buildNone.requestFocus();
         }
     }
+
+    private Parts.Cover lastCover;
 
     private void noneKey(String key) {
         if ("X".equals(key)) {

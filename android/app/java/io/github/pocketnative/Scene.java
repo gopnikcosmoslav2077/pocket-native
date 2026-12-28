@@ -829,7 +829,7 @@ final class Scene {
                     stroke(Theme.OUTLINE, 1);
                     c.drawRoundRect(box, 10, 10, p);
                 }
-                type(wide, down ? 16 : 20, on ? Theme.ON_LIT : Theme.QUIET, 0.05f);
+                within(names[i], mw - 16, down ? 16 : 20, on ? Theme.ON_LIT : Theme.QUIET);
                 center(names[i], mx, my + 7);
             }
         }
@@ -846,7 +846,7 @@ final class Scene {
             c.drawRoundRect(box, 10, 10, p);
             stroke(Theme.QUIET, 1.2f);
             c.drawRoundRect(box, 10, 10, p);
-            type(wide, 18, Theme.TEXT, 0.06f);
+            within(ends[i], box.width() - 16, 18, Theme.TEXT);
             center(ends[i], box.centerX(), box.centerY() + 6);
         }
     }
@@ -876,18 +876,18 @@ final class Scene {
             card.close();
             long[] room = m.room.get(i);
             float full = room[1] <= 0 ? 0 : Math.min(1, (float) room[0] / room[1]);
-            fill(Theme.CELL);
+            fill(Theme.SURFACE);
             c.drawPath(card, p);
             c.save();
             c.clipPath(card);
-            fill(on ? Theme.CELL : Theme.SURFACE);
+            fill(on ? Theme.LINE : Theme.CELL);
             c.drawRect(box.left, box.bottom - box.height() * full, box.right, box.bottom, p);
             c.restore();
             stroke(on ? Theme.LIT : Theme.OUTLINE, on ? 2.5f : 1);
             c.drawPath(card, p);
             type(wide, 17, Theme.TEXT, 0.03f);
             c.drawText(cut(m.disks.get(i), each - 28 - cut), box.left + 14, box.top + 27, p);
-            type(wide, high > 130 ? 34 : 22, on ? Theme.LIT : Theme.TEXT, 0.01f);
+            within(gb(room[1] - room[0]), each - 28, high > 130 ? 34 : 22, Theme.TEXT);
             if (high > 130) {
                 c.drawText(gb(room[1] - room[0]), box.left + 14, box.bottom - 30, p);
             } else {
@@ -1228,6 +1228,15 @@ final class Scene {
         p.setTypeface(face);
         p.setTextSize(size);
         p.setLetterSpacing(spacing);
+    }
+
+    /** the display face for words that must stay inside something so wide. */
+    private void within(String words, float most, float size, int color) {
+        type(wide, size, color, 0.02f);
+        float wide = p.measureText(words);
+        if (wide > most) {
+            p.setTextSize(size * most / wide);
+        }
     }
 
     private void center(String words, float x, float y) {

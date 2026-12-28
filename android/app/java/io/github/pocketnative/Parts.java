@@ -204,6 +204,10 @@ final class Parts {
                     return;
                 }
             }
+            if (!Character.isDigit(what.charAt(0))) {
+                // words that changed under the finger
+                return;
+            }
             int which = Integer.parseInt(what);
             if (which == chosen) {
                 action("A");
@@ -761,13 +765,19 @@ final class Parts {
         @Override
         void paint(Canvas canvas, float w, float h) {
             hits.clear();
-            float size = Math.min(32, h * 0.36f), small = Math.max(14, Math.min(18, h * 0.2f));
-            if (ready) {
-                flood.action(canvas, "START", start, w / 2, h * 0.42f, size, w - 40, pressed, hits);
-            } else {
-                flood.word(canvas, start, w / 2, h * 0.42f, size * 0.8f, w - 40, 0, Theme.TEXT);
+            float size = Math.min(32, h * 0.36f), small = Math.max(14, Math.min(18, h * 0.2f)), base = h * 0.42f;
+            if (!name.isEmpty()) {
+                // no deck to name the game the D-pad is on
+                flood.text(canvas, name, Flood.strong, 15, Theme.TEXT, w / 2, 18, w - 32, 0);
+                size *= 0.8f;
+                base = h * 0.54f;
             }
-            flood.actions(canvas, actions, w / 2, h * 0.84f, small, w - 24, pressed, hits);
+            if (ready) {
+                flood.action(canvas, "START", start, w / 2, base, size, w - 40, pressed, hits);
+            } else {
+                flood.word(canvas, start, w / 2, base, size * 0.8f, w - 40, 0, Theme.TEXT);
+            }
+            flood.actions(canvas, actions, w / 2, h * 0.87f, small, w - 24, pressed, hits);
         }
 
         @Override
