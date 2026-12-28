@@ -234,9 +234,9 @@ public final class Launcher extends Activity {
         refresh();
         if (reopen != null) {
             // made anew in the other colours: back where they were changed
-            String page = reopen;
+            String back = reopen;
             reopen = null;
-            showSettings(page);
+            showSettings(back);
         }
         Intent shortcut = getIntent();
         laidOut(() -> playShortcut(shortcut));
