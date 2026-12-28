@@ -149,10 +149,16 @@ public final class Launcher extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        SharedPreferences kept = prefs();
+        boolean light = kept.getBoolean("light", false);
+        if (light) {
+            // the dialogs' too
+            setTheme(android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        }
         super.onCreate(state);
         Theme.load(this);
-        SharedPreferences kept = prefs();
-        Theme.accent(kept.contains("accent_hue") ? Accent.of(kept.getFloat("accent_hue", Accent.HUE), kept.getFloat("accent_strength", Accent.STRENGTH)) : Theme.BLUE);
+        Theme.light(light);
+        Theme.accent(kept.contains("accent_hue") ? Accent.of(kept.getFloat("accent_hue", Accent.HUE), kept.getFloat("accent_strength", Accent.STRENGTH)) : ownBlue());
         // with a second screen built in, the sensor is in the other half
         if (getSystemService(DisplayManager.class).getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
@@ -220,8 +226,18 @@ public final class Launcher extends Activity {
         makeGamesPage(page);
         setContentView(root);
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> focusOn(now));
+        if (light && getWindow().getInsetsController() != null) {
+            int dark = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(dark, dark);
+        }
         showTab(GAMES);
         refresh();
+        if (reopen != null) {
+            // made anew in the other colours: back where they were changed
+            String page = reopen;
+            reopen = null;
+            showSettings(page);
+        }
         Intent shortcut = getIntent();
         laidOut(() -> playShortcut(shortcut));
         lookForUpdate();
@@ -842,12 +858,13 @@ public final class Launcher extends Activity {
                 m.kind = "stick";
                 m.role = "Invert: " + (pick >= 0 ? focused.label : word(title.contains("left") ? "left_invert" : "right_invert", "Off"));
                 break;
+            case "Mode":
             case "Personalisation":
             case "Accent colour":
             case "Colour strength":
             case "Back to blue":
                 m.kind = "accent";
-                m.value = "Accent colour".equals(title) ? String.format("#%06X", Theme.LIT & 0xFFFFFF) : "";
+                m.value = "Mode".equals(title) ? Accent.light ? "Light" : "Dark" : "Accent colour".equals(title) ? String.format("#%06X", Theme.LIT & 0xFFFFFF) : "";
                 break;
             case "A/B layout":
                 m.kind = "letters";
@@ -1258,7 +1275,7 @@ public final class Launcher extends Activity {
         keyZone.setPadding(dp(10), 0, dp(10), 0);
         frame.addView(keyZone, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         View rule = new View(this);
-        rule.setBackgroundColor(primary ? 0x2E000000 : Theme.OUTLINE);
+        rule.setBackgroundColor(primary ? Theme.ON_LIT & 0xFFFFFF | 0x2E000000 : Theme.OUTLINE);
         frame.addView(rule, new LinearLayout.LayoutParams(Math.max(1, dp(1)), ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout plate = new LinearLayout(this);
         plate.setOrientation(LinearLayout.VERTICAL);
@@ -1280,10 +1297,8 @@ public final class Launcher extends Activity {
         if (plate.getChildCount() > 1) {
             return (TextView) plate.getChildAt(1);
         }
-        TextView line = Theme.mono(new TextView(this), Theme.LABEL, Theme.ON_LIT, true);
+        TextView line = Theme.mono(new Crawl(this, 1), Theme.LABEL, Theme.ON_LIT, true);
         line.setAlpha(0.8f);
-        line.setMaxLines(1);
-        line.setEllipsize(android.text.TextUtils.TruncateAt.END);
         line.setLetterSpacing(0.04f);
         plate.addView(line);
         return line;
@@ -3274,10 +3289,8 @@ public final class Launcher extends Activity {
             chips.addView(chip, narrow ? new LinearLayout.LayoutParams(0, dp(48), 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         }
 
-        folderLabel = Theme.mono(new TextView(this), Theme.LABEL, Theme.QUIET, true);
+        folderLabel = Theme.mono(new Crawl(this, 1), Theme.LABEL, Theme.QUIET, true);
         folderLabel.setPadding(dp(6), dp(8), dp(6), dp(4));
-        folderLabel.setMaxLines(1);
-        folderLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         page.addView(folderLabel);
         listHelp = text("", 14, 0xFF999999);
         listHelp.setPadding(dp(6), 0, dp(6), dp(6));
@@ -3447,9 +3460,14 @@ public final class Launcher extends Activity {
 
     /** over a folder's games: how many of them are in the app already. */
     private void countBuilt() {
+        if (againTab == null) {
+            return;
+        }
+        int all = (int) games.stream().filter(folder -> !downloadPlay(folder)).count();
+        againTab.setText(all == 0 ? "Built" : "Built (" + all + ")");
         if (!updating && !shownRoms.isEmpty()) {
             long built = shownRoms.stream().filter(rom -> rom.built != null).count();
-            folderLabel.setText(built + " of " + shownRoms.size() + " in Pocket Native app");
+            folderLabel.setText(shownRoms.size() + " found, " + built + " built");
         }
     }
 
@@ -3492,7 +3510,7 @@ public final class Launcher extends Activity {
         card.setFocusable(true);
         card.setClickable(true);
         FrameLayout cover = new FrameLayout(this);
-        cover.setBackground(Theme.box(this, 0xFF2A303A, 5));
+        cover.setBackground(Theme.box(this, Theme.CELL, 5));
         cover.setClipToOutline(true);
         FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         rom.letters = Theme.wide(new TextView(this), 17, true);
@@ -3506,9 +3524,7 @@ public final class Launcher extends Activity {
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(dp(12), 0, dp(4), 0);
-        rom.name = Theme.name(new TextView(this), Theme.BODY);
-        rom.name.setMaxLines(2);
-        rom.name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        rom.name = Theme.name(new Crawl(this, 2), Theme.BODY);
         words.addView(rom.name);
         LinearLayout facts = new LinearLayout(this);
         TextView size = Theme.mono(new TextView(this), 12, Theme.QUIET, false);
@@ -3577,9 +3593,7 @@ public final class Launcher extends Activity {
         romList.removeAllViews();
         newTab.setSelected(!updating);
         againTab.setSelected(updating);
-        int built = (int) games.stream().filter(folder -> !downloadPlay(folder)).count();
-        newTab.setText(foundRoms.isEmpty() ? "New" : "New  " + foundRoms.size());
-        againTab.setText(built == 0 ? "Built" : "Built  " + built);
+        newTab.setText(foundRoms.isEmpty() ? "New" : "New (" + foundRoms.size() + ")");
         folderSplit.setVisibility(updating ? View.GONE : View.VISIBLE);
         buildClutter();
         List<Rom> roms = new ArrayList<>();
@@ -5228,7 +5242,7 @@ public final class Launcher extends Activity {
                 new Category("Controls", "Touch controls, sticks and buttons", this::controls),
                 new Category("API/driver", "What games draw with, and the GPU's driver", this::driver),
                 new Category("Storage", "Where games are kept, the games' logs", this::storage),
-                new Category("Personalisation", "The accent colour, and how the menus move", this::personal),
+                new Category("Personalisation", "Dark or light, the accent colour, and how the menus move", this::personal),
                 new Category("About", "Pocket Native " + version() + (updateOut == null ? ", updates" : ", " + updateOut + " is out"), this::about));
     }
 
@@ -5245,6 +5259,7 @@ public final class Launcher extends Activity {
         }
         int deep = category == null ? 0 : KEYBOARD.equals(category) ? 2 : 1, into = shown == null ? 0 : KEYBOARD.equals(name) ? 2 : 1;
         boolean turned = tab == SETTINGS && deep != into;
+        askedOwn &= shown != null && shown.name.equals(category);
         category = shown == null ? null : name;
         newPage();
         showTab(SETTINGS);
@@ -5279,7 +5294,7 @@ public final class Launcher extends Activity {
             "Touch " + ("false".equals(setting("touch_controls", "true")) ? "off" : "on") + "\nSticks, keyboard",
             (Drivers.vulkan(this, turnip()) ? "Vulkan" : "OpenGL ES") + "\n" + gpuName(),
             Math.max(0, games.size() - 1) + (games.size() == 2 ? " game" : " games") + "\n" + Scene.gb(free) + " free",
-            "Accent colour\nMotion " + (Glide.motion ? "on" : "off"),
+            (Accent.light ? "Light" : "Dark") + "\nMotion " + (Glide.motion ? "on" : "off"),
             version() + "\n" + (updateOut == null ? "Updates" : updateOut + " is out"),
         };
         String[] pictures = {"display", "speed", "overlay", "device", "chip", "storage", "palette", "about"};
@@ -5324,10 +5339,9 @@ public final class Launcher extends Activity {
             name.setMaxLines(1);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tile.addView(name);
-            TextView values = Theme.body(new TextView(this), Theme.HELP, calls ? Theme.SIGNAL : Theme.QUIET);
+            TextView values = Theme.body(new Crawl(this, 2), Theme.HELP, calls ? Theme.SIGNAL : Theme.QUIET);
             values.setText(now[i]);
-            values.setLines(2);
-            values.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            values.setMinLines(2);
             tile.addView(values);
             describe(tile, each.name, each.about + ".");
             line.addView(tile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -5392,7 +5406,9 @@ public final class Launcher extends Activity {
             if (tab == SETTINGS && more != "Overlay".equals(LAYOUTS[which][0])) {
                 showSettings("Display");
             }
+            reach("screens", "layout");
         }));
+        ownRow(page, "screens", "layout");
         if ("Overlay".equals(screensValue("layout", "BigTop"))) {
             String[] corners = {"TopLeft", "TopRight", "BottomLeft", "BottomRight"};
             page.addView(choice("Small screen position", "The corner the small screen is in.", new String[] {"Top left", "Top right", "Bottom left", "Bottom right"},
@@ -5430,7 +5446,107 @@ public final class Launcher extends Activity {
         page.addView(note(LATER));
     }
 
-    private static final String LATER = "Changes take effect the next time a game starts. The menu in game, the Menu button or Back, changes them too.";
+    private static final String LATER = "A game that's open takes most changes up when you go back to it, resolution and the driver the next time it starts. Its own menu, the Menu button or Back, changes them too.";
+
+    /** whether it was asked, since the page opened, what to do about games that go by their own. */
+    private boolean askedOwn;
+
+    /** whether a line of a game's settings is its own layout and filter, or its own frame cap; table is the one it's in. */
+    private static boolean ownLine(String what, String table, String line) {
+        return "screens".equals(what) ? table.equals("screens") || table.startsWith("screens.") || table.isEmpty() && line.matches("\\s*(layout|swapped)\\s*=.*") : table.isEmpty() && line.matches("\\s*frame_cap\\s*=.*");
+    }
+
+    /** a game's settings without its own of that, null when it has none. */
+    private static String without(String what, File game) {
+        String text;
+        try {
+            text = new String(readAll(gameSettings(game)), StandardCharsets.UTF_8);
+        } catch (IOException none) {
+            return null;
+        }
+        StringBuilder kept = new StringBuilder();
+        String table = "";
+        boolean own = false;
+        for (String line : text.split("\n")) {
+            if (line.trim().startsWith("[")) {
+                table = line.trim().replaceAll("^\\[+\\s*|\\s*\\]+.*$", "");
+            }
+            if (ownLine(what, table, line)) {
+                own = true;
+            } else {
+                kept.append(line).append('\n');
+            }
+        }
+        return own ? kept.toString() : null;
+    }
+
+    /** the games that go by their own, which one keeps once it's changed in its menu. */
+    private List<File> own(String what) {
+        List<File> found = new ArrayList<>();
+        for (File game : games) {
+            if (without(what, game) != null) {
+                found.add(game);
+            }
+        }
+        return found;
+    }
+
+    private String names(List<File> of) {
+        List<String> names = new ArrayList<>();
+        of.forEach(game -> names.add(name(game)));
+        return String.join(", ", names);
+    }
+
+    /** asked once a visit to the page, when a choice on it doesn't reach every game. */
+    private void reach(String what, String named) {
+        if (!askedOwn && !own(what).isEmpty()) {
+            askedOwn = true;
+            askOwn(what, named);
+        }
+    }
+
+    private void askOwn(String what, String named) {
+        List<File> own = own(what);
+        if (own.isEmpty()) {
+            return;
+        }
+        boolean one = own.size() == 1;
+        new AlertDialog.Builder(this).setTitle(one ? name(own.get(0)) + " has its own " + named : own.size() + " games have their own " + named)
+                .setMessage((one ? "" : names(own) + ".\n\n") + "It was changed in the menu in game, so this page's choice doesn't reach " + (one ? "it" : "them") + "."
+                        + ("screens".equals(what) ? " Layout and filter are kept together and go together." : ""))
+                .setPositiveButton("Use this page's", (dialog, which) -> {
+                    for (File game : own) {
+                        String left = without(what, game);
+                        if (left == null) {
+                            continue;
+                        }
+                        File file = gameSettings(game), part = new File(file.getPath() + ".part");
+                        try {
+                            try (FileOutputStream out = new FileOutputStream(part)) {
+                                out.write(left.getBytes(StandardCharsets.UTF_8));
+                            }
+                            if (!part.renameTo(file)) {
+                                throw new IOException("the file can't be replaced");
+                            }
+                        } catch (IOException error) {
+                            part.delete();
+                            Toast.makeText(this, name(game) + " did not change: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    }
+                    if (tab == SETTINGS && category != null) {
+                        showSettings(category);
+                    }
+                })
+                .setNegativeButton(one ? "Keep its own" : "Keep theirs", null).show();
+    }
+
+    /** the games a page's choice doesn't reach, under it. */
+    private void ownRow(LinearLayout page, String what, String named) {
+        List<File> own = own(what);
+        if (!own.isEmpty()) {
+            page.addView(row(own.size() == 1 ? "1 game has its own " + named : own.size() + " games have their own " + named, names(own), v -> askOwn(what, named)));
+        }
+    }
     /** the layouts, as the menu in game has them: each its name in settings.toml, whether the screens trade places, and what it's called. */
     private static final String[][] LAYOUTS = {
         {"BigTop", "false", "Big top"}, {"BigTop", "true", "Swapped"}, {"TopOnly", "false", "Top only"}, {"TopOnly", "true", "Bottom only"},
@@ -5529,7 +5645,9 @@ public final class Launcher extends Activity {
                     if (tab == SETTINGS && !java.util.Arrays.asList(built).contains(now)) {
                         showSettings("Filters and overlay");
                     }
+                    reach("screens", "filter");
                 }));
+        ownRow(page, "screens", "filter");
         List<File> added = importedFilters();
         List<String> own = ownFilters();
         if (!own.isEmpty()) {
@@ -5540,6 +5658,7 @@ public final class Launcher extends Activity {
             page.addView(pick("Your filters", "The ones you imported. Some are slow on handhelds: turn on Show fps to see.", labels, own.indexOf(now), which -> {
                 putScreens("filter", Toml.string(own.get(which)));
                 showSettings("Filters and overlay");
+                reach("screens", "filter");
             }));
         }
         page.addView(heading("Overlay"));
@@ -5582,7 +5701,11 @@ public final class Launcher extends Activity {
             labels.add("Unlimited");
             values.add("1000");
         }
-        page.addView(set("Frame cap", "The most frames a second, in every game without a cap of its own. Lower saves battery and runs cooler.", "frame_cap", labels.toArray(new String[0]), values.toArray(new String[0]), "", true));
+        page.addView(choice("Frame cap", "The most frames a second, in every game without a cap of its own. Lower saves battery and runs cooler.", labels.toArray(new String[0]), values.indexOf(setting("frame_cap", "")), true, which -> {
+            putSetting("frame_cap", values.get(which));
+            reach("frame_cap", "frame cap");
+        }));
+        ownRow(page, "frame_cap", "frame cap");
         page.addView(onOff("Frame interpolation", "Adds in-between frames. Under a cap of 60, fills up to 60.", "interpolation", false));
         page.addView(set("Fast forward speed", "How fast a game goes while fast forwarding.", "fast_forward", new String[] {"2x", "3x", "4x", "Unlimited"}, new String[] {"2", "3", "4", "1000"}, "2", true));
         File game = chosen != null && !downloadPlay(chosen) ? chosen : null;
@@ -5993,6 +6116,13 @@ public final class Launcher extends Activity {
         boolean own = prefs().contains("accent_hue");
         float[] at = {own ? prefs().getFloat("accent_hue", Accent.HUE) : Accent.HUE, own ? prefs().getFloat("accent_strength", Accent.STRENGTH) : Accent.STRENGTH};
         String[] steps = percents(new String[] {"20", "30", "40", "50", "60", "70", "80", "90", "100"});
+        page.addView(choice("Mode", "The menus dark or light. Games stay as they are.", new String[] {"Dark", "Light"}, Accent.light ? 1 : 0, true, which -> {
+            if (which == 1 != Accent.light) {
+                prefs().edit().putBoolean("light", which == 1).apply();
+                reopen = "Personalisation";
+                recreate();
+            }
+        }));
         page.addView(heading("Accent colour"));
         LinearLayout both = new LinearLayout(this);
         boolean beside = controlsWide() >= 370;
@@ -6045,10 +6175,18 @@ public final class Launcher extends Activity {
         ((TextView) section.findViewWithTag("value")).setText(steps[step]);
     }
 
+    /** Settings' page to open once the launcher is made anew, in its other colours. */
+    private static String reopen;
+
+    /** the app's own blue, as the launcher now takes it. */
+    private static int ownBlue() {
+        return Accent.light ? Accent.of(Accent.HUE, Accent.STRENGTH) : Theme.BLUE;
+    }
+
     /** everything in another accent, a place on the wheel, or the app's own blue for none. */
     private void accent(float[] at) {
         int before = Theme.LIT;
-        Theme.accent(at == null ? Theme.BLUE : Accent.of(at[0], at[1]));
+        Theme.accent(at == null ? ownBlue() : Accent.of(at[0], at[1]));
         if (at == null) {
             prefs().edit().remove("accent_hue").remove("accent_strength").apply();
         } else {
@@ -6111,11 +6249,9 @@ public final class Launcher extends Activity {
         } else {
             row.setPadding(dp(14), dp(12), dp(14), dp(4));
         }
-        TextView name = Theme.wide(new TextView(this), Theme.TITLE_SMALL + 2, true);
+        TextView name = Theme.wide(new Crawl(this, 2), Theme.TITLE_SMALL + 2, true);
         name.setText(words);
         name.setTextColor(Theme.TEXT);
-        name.setMaxLines(2);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return row;
     }
@@ -6134,16 +6270,12 @@ public final class Launcher extends Activity {
         row.setOnClickListener(open);
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
-        TextView title = Theme.name(new TextView(this), Theme.NAME);
+        TextView title = Theme.name(new Crawl(this, 2), Theme.NAME);
         title.setText(name);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         words.addView(title);
         if (!about.isEmpty()) {
-            TextView under = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
+            TextView under = Theme.body(new Crawl(this, 2), Theme.HELP, Theme.QUIET);
             under.setText(about);
-            under.setMaxLines(2);
-            under.setEllipsize(android.text.TextUtils.TruncateAt.END);
             under.setPadding(0, dp(1), 0, 0);
             words.addView(under);
         }

@@ -80,7 +80,7 @@ final class Slider extends View {
         float each = (getWidth() - 2 * in + gap) / labels.length;
         for (int i = 0; i < labels.length; i++) {
             float tall = high * (0.35f + 0.65f * (i + 1) / labels.length), left = in + i * each;
-            paint.setColor(i == at ? Theme.LIT : i < at ? Theme.LIT_DIM : 0xFF2C3037);
+            paint.setColor(i == at ? Theme.LIT : i < at ? Theme.LIT_DIM : Theme.LINE);
             box.set(left, low - tall, left + each - gap, low);
             canvas.drawRoundRect(box, gap * 0.6f, gap * 0.6f, paint);
         }

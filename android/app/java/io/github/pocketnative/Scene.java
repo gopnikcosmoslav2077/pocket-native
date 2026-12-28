@@ -156,10 +156,10 @@ final class Scene {
             c.drawBitmap(wash, null, new RectF(-w * 0.1f, -h * 0.2f, w * 1.1f, h * 1.1f), p);
             p.setAlpha(255);
         } else {
-            gradient(0, 0, 0, h * 0.8f, 0xFF1A1F27, Theme.PANEL);
+            gradient(0, 0, 0, h * 0.8f, Accent.grey(0xFF1A1F27), Theme.PANEL);
             c.drawRect(0, 0, w, h, p);
         }
-        gradient(0, h * 0.35f, 0, h, Theme.PANEL & 0xFFFFFF, 0xF0101215);
+        gradient(0, h * 0.35f, 0, h, Theme.PANEL & 0xFFFFFF, Theme.PANEL & 0xFFFFFF | 0xF0000000);
         c.drawRect(0, h * 0.35f, w, h, p);
         p.setShader(null);
     }
@@ -224,9 +224,13 @@ final class Scene {
         boolean game = "games".equals(m.kind) || "game".equals(m.kind);
         float size = big ? 26 : right - left < 210 ? 19 : 22, y = top;
         if (game) {
-            y = lines(m.title, wide, size, Theme.TEXT, left, y, right, big ? 1 : 2, big);
+            // on one line, smaller, before it's cut
+            while (big && size > 17 && measure(m.title.toUpperCase(java.util.Locale.ROOT), wide, size, 0.03f) > right - left) {
+                size--;
+            }
+            y = lines(m.title, wide, size, Theme.TEXT, left, y, right, big ? 1 : 3, big);
             if (!m.line.isEmpty()) {
-                type(mono, 11, 0xFF8F98A6, 0.02f);
+                type(mono, 11, Accent.grey(0xFF8F98A6), 0.02f);
                 // broken between its parts where it doesn't fit, not cut
                 String rest = m.line;
                 while (!rest.isEmpty()) {
@@ -283,7 +287,7 @@ final class Scene {
             if (y + 42 > bottom + 1) {
                 break;
             }
-            fill(0x33000000);
+            fill(Accent.light ? 0x0F000000 : 0x33000000);
             RectF box = new RectF(x, y, x + each, y + 42);
             c.drawRoundRect(box, 8, 8, p);
             type(mono, 10, Theme.QUIET, 0.1f);
@@ -601,21 +605,21 @@ final class Scene {
     /** a display's glass in its shell. */
     private void shell(RectF glass, float frame) {
         RectF body = new RectF(glass.left - frame, glass.top - frame, glass.right + frame, glass.bottom + frame);
-        fill(0xFF23272E);
+        fill(Accent.grey(0xFF23272E));
         c.drawRoundRect(body, 13, 13, p);
-        stroke(0xFF59616D, 1);
+        stroke(Accent.grey(0xFF59616D), 1);
         c.drawRoundRect(body, 13, 13, p);
         fill(0xFF000000);
         c.drawRoundRect(new RectF(glass.left - 2, glass.top - 2, glass.right + 2, glass.bottom + 2), 4, 4, p);
     }
 
     private void tag(String words, float x, float y) {
-        type(mono, 10, Theme.TEXT, 0.08f);
+        type(mono, 10, 0xFFF3F5F8, 0.08f);
         String said = words.toUpperCase(java.util.Locale.ROOT);
         float wide = p.measureText(said) + 12;
         fill(0xCC0A0B0D);
         c.drawRoundRect(new RectF(x, y, x + wide, y + 18), 5, 5, p);
-        type(mono, 10, Theme.TEXT, 0.08f);
+        type(mono, 10, 0xFFF3F5F8, 0.08f);
         c.drawText(said, x + 6, y + 12.5f, p);
     }
 
@@ -825,7 +829,7 @@ final class Scene {
         p.setFilterBitmap(false);
         c.drawBitmap(drawn, null, view, p);
         c.restore();
-        stroke(0xFF59616D, 1);
+        stroke(Accent.grey(0xFF59616D), 1);
         c.drawRoundRect(view, 10, 10, p);
         tag("4\u00D7 closer", view.left + 8, view.top + 8);
         // the figures: the picture's size, and the pixels to fill against the 3DS's own
@@ -856,7 +860,7 @@ final class Scene {
                 int cells = Math.max(1, Math.round(times));
                 fill(0xFF1D3A56);
                 c.drawRoundRect(new RectF(x, ty, x + side, ty + side), 4, 4, p);
-                stroke(Theme.LIT, cells > 6 ? 0.7f : 1.2f);
+                stroke(Theme.GLOW, cells > 6 ? 0.7f : 1.2f);
                 c.drawRoundRect(new RectF(x, ty, x + side, ty + side), 4, 4, p);
                 for (int i = 1; i < cells; i++) {
                     c.drawLine(x + side * i / cells, ty, x + side * i / cells, ty + side, p);
@@ -876,7 +880,7 @@ final class Scene {
         float[] steps = {0.5f, 0.75f, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
         float each = (right - left - 11 * 3) / 12;
         for (int i = 0; i < 12; i++) {
-            fill(steps[i] > times + 0.01f ? 0xFF2C3037 : i < 5 ? Theme.OK : i < 7 ? 0xFFF6CE48 : Theme.SIGNAL);
+            fill(steps[i] > times + 0.01f ? Accent.grey(0xFF2C3037) : i < 5 ? Theme.OK : i < 7 ? 0xFFF6CE48 : Theme.SIGNAL);
             c.drawRoundRect(new RectF(left + i * (each + 3), top, left + i * (each + 3) + each, top + 10), 2, 2, p);
         }
     }
@@ -905,7 +909,7 @@ final class Scene {
             c.drawBitmap(shown, null, box, p);
             p.setAlpha(255);
             c.restore();
-            stroke(chosen ? Theme.LIT : 0xFF454C57, chosen ? 2.5f : 1);
+            stroke(chosen ? Theme.LIT : Accent.grey(0xFF454C57), chosen ? 2.5f : 1);
             c.drawRoundRect(box, 10, 10, p);
             if (flat) {
                 type(wide(), 16, chosen ? Theme.LIT : Theme.QUIET, 0.06f);
@@ -938,7 +942,7 @@ final class Scene {
             c.drawBitmap(drawn, null, box, p);
             c.restore();
             boolean on = i == 1 && !m.filter.isEmpty();
-            stroke(on ? Theme.LIT : 0xFF59616D, on ? 2.5f : 1);
+            stroke(on ? Theme.LIT : Accent.grey(0xFF59616D), on ? 2.5f : 1);
             c.drawRoundRect(box, 10, 10, p);
             tag(i == 0 || m.filter.isEmpty() ? "Off" : m.filter, box.left + 8, box.top + 8);
         }
@@ -1006,16 +1010,16 @@ final class Scene {
         if (!on && !about) {
             return;
         }
-        type(mono, 11, about ? on ? Theme.ON_LIT : Theme.LIT : Theme.TEXT, 0);
+        type(mono, 11, about ? on ? 0xFF020A14 : Theme.GLOW : 0xFFF3F5F8, 0);
         float wide = p.measureText(words) + 14;
         RectF box = new RectF(fromLeft ? x : x - wide, y, fromLeft ? x + wide : x, y + 19);
-        fill(about && on ? Theme.LIT : 0xCC0A0B0D);
+        fill(about && on ? Theme.GLOW : 0xCC0A0B0D);
         c.drawRoundRect(box, 5, 5, p);
         if (about && !on) {
-            stroke(Theme.LIT, 1.2f);
+            stroke(Theme.GLOW, 1.2f);
             c.drawRoundRect(box, 5, 5, p);
         }
-        type(mono, 11, about ? on ? Theme.ON_LIT : Theme.LIT : Theme.TEXT, 0);
+        type(mono, 11, about ? on ? 0xFF020A14 : Theme.GLOW : 0xFFF3F5F8, 0);
         c.drawText(words, box.left + 7, y + 13.5f, p);
     }
 
@@ -1052,7 +1056,7 @@ final class Scene {
                     boat(from + (gone - from) * i / (times * 4), line, u, i == times * 4 ? 255 : 26 + 60 * i / (times * 4), false);
                 }
                 c.restore();
-                type(wide, 18, row == 0 ? Theme.QUIET : Theme.LIT, 0.04f);
+                type(wide, 18, row == 0 ? 0xFFAEB6C2 : Theme.GLOW, 0.04f);
                 c.drawText(row == 0 ? "1x" : m.fast == 0 ? "As fast as it goes" : m.fast + "x", sea.left + 12, sea.top + 24, p);
             } else {
                 // the pictures shown in a tenth of a second or so
@@ -1063,11 +1067,11 @@ final class Scene {
                     boat(from + (to - from) * i / all, line - (float) Math.sin(i * Math.PI / all) * 9 * u, u, i == all ? 255 : made ? 190 : 150, made);
                 }
                 c.restore();
-                type(mono, 11, Theme.QUIET, 0);
+                type(mono, 11, 0xFFAEB6C2, 0);
                 boolean room = at.width() > 380;
                 c.drawText(m.between ? room ? "red: the game's own pictures   blue: added between" : "blue: added between" : room ? "every picture shown in a sixth of a second" : "in a sixth of a second", sea.left + 12, sea.bottom - 10, p);
             }
-            stroke(0xFF59616D, 1);
+            stroke(Accent.grey(0xFF59616D), 1);
             c.drawRoundRect(sea, 10, 10, p);
         }
     }
@@ -1078,20 +1082,20 @@ final class Scene {
         float r = flat ? Math.min(at.height() * 0.42f, at.width() * 0.2f) : Math.min(at.height() * 0.3f, at.width() * 0.3f);
         float x = flat ? at.left + at.width() * 0.25f : at.centerX(), y = flat ? at.centerY() : at.top + r + 6;
         boolean pad = "D-pad".equals(m.mark), off = "Off".equals(m.role);
-        fill(0xFF1B1E23);
+        fill(Accent.grey(0xFF1B1E23));
         c.drawCircle(x, y, r, p);
-        stroke(0xFF59616D, 1.5f);
+        stroke(Accent.grey(0xFF59616D), 1.5f);
         c.drawCircle(x, y, r, p);
         if (pad) {
-            fill(0xFF3A404A);
+            fill(Accent.grey(0xFF3A404A));
             c.drawRoundRect(new RectF(x - r * 0.62f, y - r * 0.2f, x + r * 0.62f, y + r * 0.2f), 5, 5, p);
             c.drawRoundRect(new RectF(x - r * 0.2f, y - r * 0.62f, x + r * 0.2f, y + r * 0.62f), 5, 5, p);
-            fill(off ? 0xFF59616D : Theme.LIT);
+            fill(off ? Accent.grey(0xFF59616D) : Theme.LIT);
             c.drawRoundRect(new RectF(x + r * 0.24f, y - r * 0.2f, x + r * 0.62f, y + r * 0.2f), 5, 5, p);
         } else {
-            fill(0xFF2C3037);
+            fill(Accent.grey(0xFF2C3037));
             c.drawCircle(x, y, r * 0.72f, p);
-            fill(off ? 0xFF59616D : Theme.LIT);
+            fill(off ? Accent.grey(0xFF59616D) : Theme.LIT);
             c.drawCircle(x + (off ? 0 : r * 0.3f), y - (off ? 0 : r * 0.2f), r * 0.44f, p);
         }
         // what comes of it, on the screen it's for
@@ -1102,11 +1106,11 @@ final class Scene {
         if (pointer) {
             game(1, view);
         } else {
-            fill(0xFF12161C);
+            fill(Accent.grey(0xFF12161C));
             c.drawRect(view, p);
         }
         c.restore();
-        stroke(off ? 0xFF353B44 : Theme.LIT, 2);
+        stroke(off ? Accent.grey(0xFF353B44) : Theme.LIT, 2);
         c.drawRoundRect(view, 6, 6, p);
         if (pointer) {
             pointer(view.left + view.width() * 0.55f, view.top + view.height() * 0.62f, view.height() / 130);
@@ -1132,20 +1136,20 @@ final class Scene {
     /** a stick's travel, the middle of it that doesn't count, and how far it's drifted here. */
     private void dead(RectF at) {
         float r = Math.min(at.width(), at.height()) * 0.47f, x = at.centerX(), y = at.centerY(), share = mid(was.percent, m.percent) / 100f;
-        fill(0xFF14202E);
+        fill(Accent.grey(0xFF14202E));
         c.drawCircle(x, y, r, p);
         stroke(Theme.LIT, 2);
         c.drawCircle(x, y, r, p);
-        stroke(0xFF2C3037, 1);
+        stroke(Accent.grey(0xFF2C3037), 1);
         c.drawLine(x - r, y, x + r, y, p);
         c.drawLine(x, y - r, x, y + r, p);
-        fill(0x55FF6A2B);
+        fill(Theme.SIGNAL & 0xFFFFFF | 0x55000000);
         c.drawCircle(x, y, r * share, p);
         stroke(Theme.SIGNAL, 1.6f);
         c.drawCircle(x, y, r * share, p);
         // a stick let go of, not quite in the middle
         boolean still = share > 0.075f;
-        fill(still ? 0xFFF3F5F8 : Theme.LIT);
+        fill(still ? Theme.TEXT : Theme.LIT);
         c.drawCircle(x + r * 0.055f, y - r * 0.045f, Math.max(4, r * 0.035f), p);
         type(mono, 12, still ? Theme.QUIET : Theme.SIGNAL, 0);
         String said = still ? "stands still" : "drifts";
@@ -1207,9 +1211,9 @@ final class Scene {
         for (int i = 0; i < 4; i++) {
             float x = at.centerX() + spots[i][0] * off, y = at.centerY() + spots[i][1] * off;
             boolean main = "A".equals(names[i]);
-            fill(main ? Theme.LIT : 0xFF20242B);
+            fill(main ? Theme.LIT : Accent.grey(0xFF20242B));
             c.drawCircle(x, y, r, p);
-            stroke(main ? Theme.LIT : 0xFF59616D, 1.5f);
+            stroke(main ? Theme.LIT : Accent.grey(0xFF59616D), 1.5f);
             c.drawCircle(x, y, r, p);
             type(wide, r * 1.05f, main ? Theme.ON_LIT : Theme.TEXT, 0);
             center(names[i], x, y + r * 0.38f);
@@ -1225,7 +1229,7 @@ final class Scene {
         c.clipPath(round);
         game(1, view);
         c.restore();
-        stroke(0xFF59616D, 1);
+        stroke(Accent.grey(0xFF59616D), 1);
         c.drawRoundRect(view, 10, 10, p);
         if ("Hidden".equals(m.role)) {
             return;
@@ -1255,9 +1259,9 @@ final class Scene {
                     c.drawLine(box.centerX(), box.top - gap, box.centerX(), box.top, p);
                 }
             }
-            fill(lit ? Theme.LIT : 0xFF1B1E23);
+            fill(lit ? Theme.LIT : Accent.grey(0xFF1B1E23));
             c.drawRoundRect(box, 10, 10, p);
-            stroke(lit ? Theme.LIT : 0xFF59616D, 1);
+            stroke(lit ? Theme.LIT : Accent.grey(0xFF59616D), 1);
             c.drawRoundRect(box, 10, 10, p);
             type(mono, 10, lit ? Accent.mix(Theme.ON_LIT, Theme.LIT, 0.3f) : Theme.QUIET, 0.08f);
             c.drawText(over[i].toUpperCase(java.util.Locale.ROOT), box.left + 12, flat ? box.top + 18 : box.centerY() + 4, p);
@@ -1298,9 +1302,9 @@ final class Scene {
                 float x = x0 + (i + (r == 2 ? 0.35f : r == 3 ? 0.8f : 0)) * key;
                 RectF cap = new RectF(x + gap / 2, y + gap / 2, x + key - gap / 2, y + key - gap / 2);
                 boolean on = lit.contains(letter);
-                fill(on ? Theme.LIT : 0xFF20242B);
+                fill(on ? Theme.LIT : Accent.grey(0xFF20242B));
                 c.drawRoundRect(cap, key * 0.16f, key * 0.16f, p);
-                type(mono, key * 0.36f, on ? Theme.ON_LIT : 0xFF7C8593, 0);
+                type(mono, key * 0.36f, on ? Theme.ON_LIT : Accent.grey(0xFF7C8593), 0);
                 center(letter, cap.centerX(), cap.centerY() + key * 0.13f);
             }
             y += key;
@@ -1335,13 +1339,13 @@ final class Scene {
                     way.moveTo(mx + mw / 2, my);
                     way.cubicTo(mx + mw / 2 + 40, my, gpu.left - 40, at.centerY(), gpu.left, at.centerY());
                 }
-                stroke(on ? Theme.LIT : 0xFF3A404A, on ? 3 : 1.5f);
+                stroke(on ? Theme.LIT : Accent.grey(0xFF3A404A), on ? 3 : 1.5f);
                 c.drawPath(way, p);
                 RectF box = new RectF(mx - mw / 2, my - mh / 2, mx + mw / 2, my + mh / 2);
-                fill(on ? Theme.LIT : 0xFF171A1F);
+                fill(on ? Theme.LIT : Accent.grey(0xFF171A1F));
                 c.drawRoundRect(box, 10, 10, p);
                 if (!on) {
-                    stroke(0xFF454C57, 1);
+                    stroke(Accent.grey(0xFF454C57), 1);
                     c.drawRoundRect(box, 10, 10, p);
                 }
                 type(wide, down ? 16 : 20, on ? Theme.ON_LIT : Theme.QUIET, 0.05f);
@@ -1351,15 +1355,15 @@ final class Scene {
         for (int i = 0; i < 2; i++) {
             RectF box = i == 0 ? game : gpu;
             if (i == 1 && !down) {
-                stroke(0xFF7C8593, 3);
+                stroke(Accent.grey(0xFF7C8593), 3);
                 for (int leg = 0; leg < 5; leg++) {
                     float x = box.left + (leg + 0.5f) * box.width() / 5;
                     c.drawLine(x, box.top - 8, x, box.bottom + 8, p);
                 }
             }
-            fill(0xFF23272E);
+            fill(Accent.grey(0xFF23272E));
             c.drawRoundRect(box, 10, 10, p);
-            stroke(0xFF7C8593, 1.2f);
+            stroke(Accent.grey(0xFF7C8593), 1.2f);
             c.drawRoundRect(box, 10, 10, p);
             type(wide, 18, Theme.TEXT, 0.06f);
             center(ends[i].toUpperCase(java.util.Locale.ROOT), box.centerX(), box.centerY() + 6);
@@ -1391,14 +1395,14 @@ final class Scene {
             card.close();
             long[] room = m.room.get(i);
             float full = room[1] <= 0 ? 0 : Math.min(1, (float) room[0] / room[1]);
-            fill(0xFF171A1F);
+            fill(Accent.grey(0xFF171A1F));
             c.drawPath(card, p);
             c.save();
             c.clipPath(card);
-            fill(on ? Theme.LIT & 0xFFFFFF | 0x55000000 : 0x33AEB6C2);
+            fill(on ? Theme.LIT & 0xFFFFFF | 0x55000000 : Theme.QUIET & 0xFFFFFF | 0x33000000);
             c.drawRect(box.left, box.bottom - box.height() * full, box.right, box.bottom, p);
             c.restore();
-            stroke(on ? Theme.LIT : 0xFF59616D, on ? 2.5f : 1);
+            stroke(on ? Theme.LIT : Accent.grey(0xFF59616D), on ? 2.5f : 1);
             c.drawPath(card, p);
             type(wide, 17, Theme.TEXT, 0.03f);
             c.drawText(cut(m.disks.get(i), each - 28 - cut), box.left + 14, box.top + 27, p);
@@ -1455,14 +1459,14 @@ final class Scene {
 
     private void logs(RectF at) {
         float h = at.height(), w = Math.min(at.width(), h * 1.25f), x = at.centerX() - w / 2;
-        fill(0xFF0A0B0D);
+        fill(Theme.BG);
         c.drawRoundRect(new RectF(x, at.top, x + w, at.bottom), 10, 10, p);
-        stroke(0xFF59616D, 1);
+        stroke(Accent.grey(0xFF59616D), 1);
         c.drawRoundRect(new RectF(x, at.top, x + w, at.bottom), 10, 10, p);
         float[] lengths = {0.7f, 0.45f, 0.82f, 0.3f, 0.64f, 0.5f, 0.76f, 0.38f, 0.58f, 0.7f};
         float step = Math.max(12, h / 11);
         for (int i = 0; i < lengths.length && at.top + 18 + i * step < at.bottom - 14; i++) {
-            fill(i == 3 ? Theme.SIGNAL : i % 3 == 0 ? Theme.LIT : 0xFF4A515C);
+            fill(i == 3 ? Theme.SIGNAL : i % 3 == 0 ? Theme.LIT : Accent.grey(0xFF4A515C));
             c.drawRoundRect(new RectF(x + 16, at.top + 16 + i * step, x + 16 + (w - 32) * lengths[i], at.top + 21 + i * step), 2.5f, 2.5f, p);
         }
     }
@@ -1619,9 +1623,9 @@ final class Scene {
         Path round = new Path();
         round.addRoundRect(track, 6, 6, Path.Direction.CW);
         c.clipPath(round);
-        fill(0xFF2C3037);
+        fill(Accent.grey(0xFF2C3037));
         c.drawRect(track, p);
-        fill(0xFF6C7583);
+        fill(Accent.grey(0xFF6C7583));
         c.drawRect(left, top, left + (right - left) * used, top + 12, p);
         fill(over ? Theme.SIGNAL : Theme.LIT);
         c.drawRect(left + (right - left) * used, top, Math.min(right, left + (right - left) * (used + need)), top + 12, p);
@@ -1656,10 +1660,10 @@ final class Scene {
             for (int i = 0; i < STEPS.length; i++) {
                 float sy = at.top + (i + 0.5f) * each;
                 if (i < STEPS.length - 1) {
-                    stroke(0xFF454C57, 2);
+                    stroke(Accent.grey(0xFF454C57), 2);
                     c.drawLine(sx + 14, sy + 16, sx + 14, sy + each - 16, p);
                 }
-                step(i, sx + 14, sy, 14, m.on ? Theme.LIT : 0xFF7C8593);
+                step(i, sx + 14, sy, 14, m.on ? Theme.LIT : Accent.grey(0xFF7C8593));
                 type(wide, 18, m.on ? Theme.TEXT : Theme.QUIET, 0.05f);
                 c.drawText(STEPS[i].toUpperCase(java.util.Locale.ROOT), sx + 42, sy + 6, p);
             }
@@ -1720,7 +1724,7 @@ final class Scene {
     }
 
     private void key(RectF at) {
-        int color = m.on ? Theme.OK : 0xFF7C8593;
+        int color = m.on ? Theme.OK : Accent.grey(0xFF7C8593);
         float u = Math.min(at.height() / 7, at.width() / 13), x = at.centerX() - 5 * u, y = at.centerY();
         stroke(color, u * 0.8f);
         c.drawCircle(x + 2 * u, y, 1.7f * u, p);
@@ -1736,15 +1740,15 @@ final class Scene {
             boolean on = i == 1, chosen = on == m.on;
             float each = (at.height() - 14) / 2, top = at.top + i * (each + 14), bottom = top + each;
             RectF box = new RectF(at.left, top, at.right, bottom);
-            fill(chosen ? 0xFF14202E : 0xFF14161A);
+            fill(chosen ? Accent.grey(0xFF14202E) : Accent.grey(0xFF14161A));
             c.drawRoundRect(box, 10, 10, p);
-            stroke(chosen ? Theme.LIT : 0xFF353B44, chosen ? 2 : 1);
+            stroke(chosen ? Theme.LIT : Accent.grey(0xFF353B44), chosen ? 2 : 1);
             c.drawRoundRect(box, 10, 10, p);
             type(wide, 16, chosen ? Theme.LIT : Theme.QUIET, 0.06f);
             c.drawText(on ? "ON" : "OFF", box.left + 14, box.top + 24, p);
             float left = box.left + (flat ? 62 : 14), right = box.right - 14, base = bottom - (flat ? 26 : 12), high = base - top - (flat ? 14 : 34);
             float start = left + (right - left) * (on ? 0.3f : 0.1f);
-            fill(chosen ? Theme.LIT_DIM : 0xFF2C3037);
+            fill(chosen ? Theme.LIT_DIM : Accent.grey(0xFF2C3037));
             c.drawRoundRect(new RectF(left, base - high * 0.55f, start - 4, base), 4, 4, p);
             int bars = flat ? 44 : 22;
             float width = (right - start) / bars;
@@ -1775,7 +1779,9 @@ final class Scene {
         float tx = beside ? x + side + (low ? 14 : 28) : x, ty = beside ? Math.max(at.top, y + side / 2 - (low ? 50 : 72)) : y + side + 12;
         type(mono, 11, done ? m.failed.isEmpty() ? Theme.OK : Theme.SIGNAL : Theme.LIT, 0.12f);
         c.drawText(cut(m.queue.toUpperCase(java.util.Locale.ROOT), at.right - tx), tx, ty + 11, p);
-        ty = lines(m.title, wide, flat ? 26 : 19, Theme.TEXT, tx, ty + 18, at.right, low || !beside ? 1 : 2, false);
+        // the title on as many lines as leave room for what's under it
+        float under = at.bottom - queue - steps - ty - 18 - (done ? 44 : flat ? 58 : 40);
+        ty = lines(m.title, wide, flat ? 26 : 19, Theme.TEXT, tx, ty + 18, at.right, Math.max(1, Math.min(3, (int) (under / (flat ? 28.1f : 20.6f)))), false);
         if (!done) {
             // the figure: a percentage where the step has one, else how long it has all gone on
             String big = m.permille >= 0 ? m.permille / 10 + "%" : clock(m.seconds);
@@ -1803,14 +1809,14 @@ final class Scene {
             round.addRoundRect(part, 4, 4, Path.Direction.CW);
             c.save();
             c.clipPath(round);
-            fill(past ? Theme.OK : 0xFF2C3037);
+            fill(past ? Theme.OK : Accent.grey(0xFF2C3037));
             c.drawRect(part, p);
             if (now && m.permille >= 0) {
                 fill(Theme.LIT);
                 c.drawRect(bx, by, bx + w * m.permille / 1000, by + 12, p);
             } else if (now) {
                 // no figure from this step: stripes on the move, not a made-up length
-                fill(0xFF1D4468);
+                fill(Theme.LIT_DIM);
                 c.drawRect(part, p);
                 fill(Theme.LIT);
                 for (float s = bx - 24 + m.phase * 24; s < bx + w + 12; s += 24) {
@@ -1824,7 +1830,7 @@ final class Scene {
                 }
             }
             c.restore();
-            int ink = past ? Theme.OK : now ? Theme.LIT : 0xFF7C8593;
+            int ink = past ? Theme.OK : now ? Theme.LIT : Accent.grey(0xFF7C8593);
             if (flat) {
                 step(i, bx + 11, by + 32, 10, ink);
                 type(wide, 15, now ? Theme.TEXT : ink, 0.05f);
@@ -1878,7 +1884,7 @@ final class Scene {
         float first = w / 2 - strokes / 2 * step;
         for (int i = 0; i <= strokes; i++) {
             float x = first + i * step, far = Math.abs(x - open) / (each * 0.5f), rise = far >= 1 ? 0 : (float) (0.5 + 0.5 * Math.cos(Math.PI * far));
-            p.setColor(blend(0xFF343A44, Theme.LIT, rise));
+            p.setColor(blend(Accent.grey(0xFF343A44), Theme.LIT, rise));
             c.drawRect(x - 0.6f * u, 0, x + 0.6f * u, (3.5f + 6.5f * rise) * u, p);
         }
         p.setColor(Theme.TEXT);
@@ -1892,7 +1898,7 @@ final class Scene {
             String said = names[i].toUpperCase(java.util.Locale.ROOT);
             float wide = p.measureText(said) - 0.1f * type;
             word += wide * near;
-            p.setColor(blend(0xFF8A94A3, Theme.TEXT, near));
+            p.setColor(blend(Accent.grey(0xFF8A94A3), Theme.TEXT, near));
             c.drawText(said, end + (i + 0.5f) * each - wide / 2, h - 8.5f * u, p);
         }
         if (focused) {
@@ -1908,7 +1914,7 @@ final class Scene {
             float x = i == 0 ? 11 * u : w - 29 * u, y = h / 2 - 8.5f * u;
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.4f * u);
-            p.setColor(0xFF8A94A3);
+            p.setColor(Accent.grey(0xFF8A94A3));
             c.drawRoundRect(new RectF(x, y, x + 18 * u, y + 17 * u), 5 * u, 5 * u, p);
             p.setStyle(Paint.Style.FILL);
             p.setTextSize(10.5f * u);

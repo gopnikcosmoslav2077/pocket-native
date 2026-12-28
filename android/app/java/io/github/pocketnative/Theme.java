@@ -36,25 +36,27 @@ final class Theme {
 
     // ---- colours
     /** the background. */
-    static final int BG = 0xFF0A0B0D;
+    static int BG = 0xFF0A0B0D;
     /** the panel beside or above the controls, and the other screen. */
-    static final int PANEL = 0xFF101215;
+    static int PANEL = 0xFF101215;
     /** rows. */
-    static final int SURFACE = 0xFF16181C;
+    static int SURFACE = 0xFF16181C;
     /** a tile with no icon, a progress bar's track. */
-    static final int CELL = 0xFF1B1E23;
+    static int CELL = 0xFF1B1E23;
     /** every control's outline. */
-    static final int OUTLINE = 0xFF4A515C;
+    static int OUTLINE = 0xFF4A515C;
     /** dividers, and boxes that hold no control. */
-    static final int LINE = 0xFF2C3037;
+    static int LINE = 0xFF2C3037;
     /** text. */
-    static final int TEXT = 0xFFF3F5F8;
+    static int TEXT = 0xFFF3F5F8;
     /** quiet text: help, what's under a name, unchosen tabs. */
-    static final int QUIET = 0xFFAEB6C2;
+    static int QUIET = 0xFFAEB6C2;
     /** whatever is chosen or acts: Play, the open tab, an On. */
     static final int BLUE = 0xFF4AA8FF;
     /** the accent, the blue until another's picked; the ones after it follow it. */
     static int LIT;
+    /** the accent as it reads on black, whichever launcher: on the pictures of games. */
+    static int GLOW;
     /** lit, pressed. */
     static int LIT_PRESSED;
     /** lit, dimmed: a slider's bars before the lit one. */
@@ -62,15 +64,15 @@ final class Theme {
     /** a chosen card's ground. */
     static int LIT_DEEP;
     /** text on lit. */
-    static final int ON_LIT = 0xFF020A14;
+    static int ON_LIT = 0xFF020A14;
     /** the focus ring. */
-    static final int FOCUS = 0xFFFFFFFF;
+    static int FOCUS = 0xFFFFFFFF;
     /** something needs you: an update, missing keys. Never decoration. */
-    static final int SIGNAL = 0xFFFF6A2B;
+    static int SIGNAL = 0xFFFF6A2B;
     /** done, works. */
-    static final int OK = 0xFF7FE0AE;
+    static int OK = 0xFF7FE0AE;
     /** errors. */
-    static final int ALERT = 0xFFFF8A80;
+    static int ALERT = 0xFFFF8A80;
 
     // ---- type, in sp; the floors are HELP for reading and LABEL for mono capitals
     static final int TITLE = 22;
@@ -87,8 +89,27 @@ final class Theme {
         accent(BLUE);
     }
 
+    /** the dark launcher's colours or the light one's, before any view is made. */
+    static void light(boolean on) {
+        Accent.light = on;
+        BG = on ? 0xFFE8EAED : 0xFF0A0B0D;
+        PANEL = on ? 0xFFF3F4F6 : 0xFF101215;
+        SURFACE = on ? 0xFFFAFBFC : 0xFF16181C;
+        CELL = on ? 0xFFDCDFE4 : 0xFF1B1E23;
+        OUTLINE = on ? 0xFF8A929E : 0xFF4A515C;
+        LINE = on ? 0xFFCBD0D8 : 0xFF2C3037;
+        TEXT = on ? 0xFF14171C : 0xFFF3F5F8;
+        QUIET = on ? 0xFF4A525E : 0xFFAEB6C2;
+        ON_LIT = on ? 0xFFFFFFFF : 0xFF020A14;
+        FOCUS = on ? 0xFF14171C : 0xFFFFFFFF;
+        SIGNAL = on ? 0xFFB63E0A : 0xFFFF6A2B;
+        OK = on ? 0xFF0B6E43 : 0xFF7FE0AE;
+        ALERT = on ? 0xFFB3261E : 0xFFFF8A80;
+    }
+
     static void accent(int color) {
         LIT = color;
+        GLOW = Accent.readable(color, false);
         LIT_PRESSED = Accent.mix(color, BG, 0.16f);
         LIT_DIM = Accent.mix(color, BG, 0.45f);
         LIT_DEEP = Accent.mix(SURFACE, color, 0.13f);
@@ -238,7 +259,7 @@ final class Theme {
     /** safety orange, for what needs you: outlined in it. */
     static Drawable signal(Context context) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, 0x33FF6A2B, SIGNAL, NO_RING, ROOM, 6));
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, SIGNAL & 0xFFFFFF | 0x33000000, SIGNAL, NO_RING, ROOM, 6));
         states.addState(new int[] {android.R.attr.state_focused}, shape(context, 0, SIGNAL, RING_OUT, ROOM, 6));
         states.addState(new int[] {}, shape(context, 0, SIGNAL, NO_RING, ROOM, 6));
         return states;
