@@ -107,7 +107,8 @@ public final class Launcher extends Activity {
 
     private final List<File> games = new ArrayList<>();
     private GameList list;
-    private TextView empty;
+    /** what the deck says while there are no games. */
+    private String emptyText = "";
     private int tab = GAMES;
     private Button[] tabs;
     /** in the bar while a newer release is out. */
@@ -123,14 +124,18 @@ public final class Launcher extends Activity {
     /** the settings category open, null for the list of them. */
     private String category;
     /**
-     * the games page as on a 3DS: the chosen game's panel, which on one screen
-     * sits beside the grid (or above it on a square one), and the grid of
-     * icons with Options and Play under it.
+     * the screen as a 3DS's two: the deck, what the controls are about, on the
+     * other display while the launcher is up, else beside the controls on a
+     * wide screen or over them on a narrow one; and the controls, the tabs over
+     * the page.
      */
-    private LinearLayout infoPanel, gridSide, infoPlate, infoHints;
+    private LinearLayout root, controls;
+    private FrameLayout deckHolder;
+    private Deck deck;
+    /** the deck on the other display, while it's there. */
+    private android.app.Presentation deckScreen;
     private GridView grid;
-    private ImageView infoIcon;
-    private TextView infoName, infoId, infoBuilt, playSub;
+    private TextView playSub;
     private View playButton, optionsButton;
     /** the game chosen on the grid, played by Play or a second tap. */
     private File chosen;
@@ -144,46 +149,55 @@ public final class Launcher extends Activity {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         }
         unpackProfiles();
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Theme.background(this, Theme.NIGHT));
+        root = new LinearLayout(this);
+        root.setBackground(Theme.background());
         root.setFitsSystemWindows(true);
+        deckHolder = new FrameLayout(this);
+        deck = new Deck(this);
+        deckHolder.addView(deck.view());
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
 
-        // the tabs, in a frame between the shoulder buttons that step through them
+        // the tabs in one outline, between the shoulder buttons that step through them
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackground(Theme.box(this, Theme.WELL, 4));
-        bar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         tabs = new Button[] {
-            tabButton("Games", v -> {
+            segment("Games", v -> {
                 shownGame = null;
                 showTab(GAMES);
                 refresh();
             }),
-            tabButton("Build", v -> buildGames()),
-            tabButton("Settings", v -> showSettings(null)),
+            segment("Build", v -> buildGames()),
+            segment("Settings", v -> showSettings(null)),
         };
-        bar.addView(Theme.key(this, "L", false), keyCell());
+        bar.addView(Theme.glyph(this, "L", false, Theme.QUIET), glyphParams(0, 8));
+        LinearLayout group = group();
         for (Button button : tabs) {
-            bar.addView(button, cellWeight());
+            group.addView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         }
+        bar.addView(group, new LinearLayout.LayoutParams(0, dp(40), 1));
         updateBar = new Button(this);
         Theme.mono(updateBar, Theme.LABEL, Theme.SIGNAL, true);
         updateBar.setText("Update");
-        updateBar.setBackground(signal());
+        updateBar.setBackground(Theme.signal(this));
         updateBar.setOnClickListener(v -> update());
         updateBar.setVisibility(View.GONE);
-        updateBar.setPadding(dp(10), 0, dp(10), 0);
-        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        updateParams.setMargins(dp(3), 0, 0, 0);
+        updateBar.setStateListAnimator(null);
+        updateBar.setMinHeight(0);
+        updateBar.setMinimumHeight(0);
+        updateBar.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+        updateParams.setMargins(dp(4), 0, 0, 0);
         bar.addView(updateBar, updateParams);
-        bar.addView(Theme.key(this, "R", false), keyCell());
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        barParams.setMargins(dp(10), dp(10), dp(10), dp(4));
-        root.addView(bar, barParams);
+        bar.addView(Theme.glyph(this, "R", false, Theme.QUIET), glyphParams(8, 0));
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        barParams.setMargins(dp(10), dp(8), dp(10), dp(2));
+        controls.addView(bar, barParams);
 
         FrameLayout body = new FrameLayout(this);
         LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
         gamesPage = page;
         body.addView(page);
         gamePage = new ScrollView(this);
@@ -192,7 +206,9 @@ public final class Launcher extends Activity {
         body.addView(buildPage);
         settingsPage = new ScrollView(this);
         body.addView(settingsPage);
-        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        controls.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(deckHolder);
+        root.addView(controls);
 
         makeGamesPage(page);
         setContentView(root);
@@ -201,6 +217,156 @@ public final class Launcher extends Activity {
         Intent shortcut = getIntent();
         laidOut(() -> playShortcut(shortcut));
         lookForUpdate();
+    }
+
+    private LinearLayout.LayoutParams glyphParams(int left, int right) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20));
+        params.setMargins(dp(left), 0, dp(right), 0);
+        return params;
+    }
+
+    // ---- the deck
+
+    /**
+     * where the deck goes for the screen's shape: the other display when
+     * there's one and the games don't keep both screens on this one; beside
+     * the controls when the screen is wide enough to give it a third and keep
+     * four tiles across; else a strip over the games, and none on the other
+     * tabs, where the room is the controls'.
+     */
+    private void arrange() {
+        Configuration config = getResources().getConfiguration();
+        int wide = config.screenWidthDp, high = config.screenHeightDp;
+        boolean other = deckScreen != null;
+        boolean beside = !other && wide >= 560 && wide > high * 1.15f;
+        root.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        int deckWide, deckHigh;
+        if (other) {
+            deckHolder.setVisibility(View.GONE);
+            controls.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
+        } else if (beside) {
+            deckWide = Math.max(220, Math.min(340, Math.round(wide * 0.36f)));
+            deckHigh = high;
+            deckHolder.setLayoutParams(new LinearLayout.LayoutParams(dp(deckWide), ViewGroup.LayoutParams.MATCH_PARENT));
+            controls.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        } else {
+            deckWide = wide;
+            deckHigh = Math.max(96, Math.min(160, Math.round(high * 0.26f)));
+            deckHolder.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(deckHigh)));
+            controls.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        }
+        deckHolder.setVisibility(beside || tab == GAMES ? View.VISIBLE : View.GONE);
+        deck.size(deckWide, deckHigh);
+    }
+
+    /** the deck on the other display, while the launcher is up. */
+    private void showDeckScreen() {
+        if (deckScreen != null || oneScreen().exists()) {
+            return;
+        }
+        int own = getWindowManager().getDefaultDisplay().getDisplayId();
+        Display other = null;
+        for (Display display : getSystemService(DisplayManager.class).getDisplays()) {
+            // a built-in screen: not this one, not off, not a private one an app made
+            if (display.getDisplayId() != own && display.getState() != Display.STATE_OFF && (display.getFlags() & Display.FLAG_PRIVATE) == 0) {
+                other = display;
+                break;
+            }
+        }
+        if (other == null) {
+            return;
+        }
+        android.app.Presentation screen = new android.app.Presentation(this, other);
+        Deck shown = new Deck(screen.getContext());
+        screen.setContentView(shown.view());
+        screen.setCancelable(false);
+        android.view.Window window = screen.getWindow();
+        if (window != null) {
+            // never taking the buttons from the launcher
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+        try {
+            screen.show();
+        } catch (android.view.WindowManager.InvalidDisplayException error) {
+            android.util.Log.w("PocketNative", "no deck on the other display", error);
+            return;
+        }
+        deckScreen = screen;
+        deck = shown;
+        android.util.DisplayMetrics metrics = screen.getContext().getResources().getDisplayMetrics();
+        deck.size(Math.round(metrics.widthPixels / metrics.density), Math.round(metrics.heightPixels / metrics.density));
+        arrange();
+        updateDeck();
+    }
+
+    /** the other display given back, for a game: the deck back in the launcher. */
+    private void hideDeckScreen() {
+        if (deckScreen == null) {
+            return;
+        }
+        deckScreen.dismiss();
+        deckScreen = null;
+        deck = new Deck(this);
+        deckHolder.removeAllViews();
+        deckHolder.addView(deck.view());
+        arrange();
+        updateDeck();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        hideDeckScreen();
+    }
+
+    /** what the deck shows for the tab: the game chosen or open, Build's state, Settings'. */
+    private void updateDeck() {
+        if (deck == null) {
+            return;
+        }
+        if (tab == GAMES) {
+            File game = shownGame != null ? shownGame : chosen;
+            if (game == null) {
+                deck.game("Nothing in the pocket yet", null, null, emptyText);
+            } else {
+                String with = builtWith(game);
+                deck.game(name(game), downloadPlay(game) ? "Games shared from a nearby 3DS"
+                        : game.getName() + "  \u00B7  " + (with.isEmpty() ? "built with a version not known" : "built " + with),
+                        BitmapFactory.decodeFile(new File(game, "icon.png").getPath()), null);
+            }
+            deck.hints(shownGame == null ? new String[] {"*A=Play", "Y=Options", "L R=Tab"} : new String[] {"*A=Play", "B=Back", "L R=Tab"});
+        } else if (tab == BUILD) {
+            List<String[]> facts = new ArrayList<>();
+            String folder = prefs().getString("build_folder", null);
+            if (folder != null) {
+                String name = DocumentsContract.getTreeDocumentId(Uri.parse(folder));
+                facts.add(new String[] {"Folder", name.substring(name.lastIndexOf(':') + 1)});
+            }
+            facts.add(keysFile().isFile() ? new String[] {"Console keys", "added", String.valueOf(Theme.OK)}
+                    : new String[] {"Console keys", "none", String.valueOf(Theme.QUIET)});
+            facts.add(new String[] {"Threads", String.valueOf(buildJobs)});
+            deck.page("Build", "Build games", "Turns your own 3DS games into ones that run natively on this device. It keeps going in the background, and the notification shows how far it is.", facts);
+            deck.hints("*A=Choose", "L R=Tab");
+        } else {
+            List<String[]> facts = new ArrayList<>();
+            facts.add(new String[] {"Version", version()});
+            if (updateOut != null) {
+                facts.add(new String[] {"Newest", updateOut, String.valueOf(Theme.SIGNAL)});
+            }
+            String about = "Display, controls and where games are kept. What's set here goes for every game; a game's own settings are on its page.";
+            for (Category each : categories()) {
+                if (each.name.equals(category)) {
+                    about = each.about + ".";
+                }
+            }
+            deck.page("Settings", category == null ? "Settings" : category, about, facts);
+            deck.hints("*A=Open", "B=Back", "L R=Tab");
+        }
     }
 
     /** a bar's page shown, the others hidden, its button lit. */
@@ -213,6 +379,8 @@ public final class Launcher extends Activity {
         gamePage.setVisibility(which == GAMES && shownGame != null ? View.VISIBLE : View.GONE);
         buildPage.setVisibility(which == BUILD ? View.VISIBLE : View.GONE);
         settingsPage.setVisibility(which == SETTINGS ? View.VISIBLE : View.GONE);
+        arrange();
+        updateDeck();
     }
 
     /** a game from a shortcut on the home screen, its folder in the extra. */
@@ -263,203 +431,138 @@ public final class Launcher extends Activity {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
     }
 
-    /** an equal share of a row, a button's height. */
-    private LinearLayout.LayoutParams weight() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1);
-        params.setMargins(dp(3), 0, dp(3), 0);
-        return params;
+    /** a group of cells in one outline, hairlines between them, the lit one clipped to its corners. */
+    private LinearLayout group() {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        group.setBackground(Theme.group(this));
+        group.setClipToOutline(true);
+        group.setDividerDrawable(Theme.divider(this));
+        group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        int edge = Math.max(1, dp(1));
+        group.setPadding(edge, edge, edge, edge);
+        return group;
     }
 
-    /** a cell's share of a framed row, the frame's gap beside it. */
-    private LinearLayout.LayoutParams cellWeight() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        params.setMargins(dp(3), 0, 0, 0);
-        return params;
-    }
-
-    /** a key glyph's place at the end of a framed row. */
-    private LinearLayout.LayoutParams keyCell() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.MATCH_PARENT);
-        params.setMargins(dp(3), 0, 0, 0);
-        return params;
-    }
-
-    /** a tab: a cell in the bar's frame, lit while its page shows. */
-    private Button tabButton(String label, View.OnClickListener action) {
+    /** a cell of a group: a tab or a choice, lit while it's the one. */
+    private Button segment(String label, View.OnClickListener action) {
         Button button = new Button(this);
-        Theme.wide(button, 13, true);
+        Theme.wide(button, 15, true);
         button.setText(label);
-        button.setTextColor(Theme.quietCellText());
-        button.setBackground(Theme.cell(this));
+        button.setTextColor(Theme.quietOnControl());
+        button.setBackground(Theme.segment(this));
         button.setMaxLines(1);
-        button.setPadding(dp(4), 0, dp(4), dp(2));
+        button.setPadding(dp(6), 0, dp(6), 0);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
         button.setStateListAnimator(null);
+        button.setAutoSizeTextTypeUniformWithConfiguration(Theme.LABEL + 2, 15, 1, TypedValue.COMPLEX_UNIT_SP);
         button.setOnClickListener(action);
         return button;
     }
 
-    /** safety orange, for what needs you: outlined, ice when a pad lands on it. */
-    private StateListDrawable signal() {
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, Theme.outline(this, 0x33FF5A1F, Theme.SIGNAL, 1, 2));
-        states.addState(new int[] {android.R.attr.state_focused}, Theme.outline(this, 0x00000000, Theme.ICE, 2, 2));
-        states.addState(new int[] {}, Theme.outline(this, 0x00000000, Theme.SIGNAL, 1, 2));
-        return states;
-    }
-
-    /** a surface ringed ice when pressed or picked with a pad, the colour given otherwise. */
-    private Drawable highlight(int normal) {
-        return Theme.highlight(this, normal);
-    }
-
-    /** a button: one cell in a dark frame, the frame ice when a pad lands on it, the cell lit when pressed or chosen. */
+    /** a button: the hairline outline, lit when chosen or pressed, the focus ring round it. */
     private Button button(String label, View.OnClickListener action) {
         Button button = new Button(this);
-        Theme.wide(button, 14, true);
+        Theme.wide(button, 15, true);
         button.setText(label);
-        button.setTextColor(Theme.cellText());
+        button.setTextColor(Theme.onControl());
         // on one line, the text smaller where the button is narrow, never under the floor
         button.setMaxLines(1);
-        button.setPadding(dp(10), 0, dp(10), 0);
-        button.setAutoSizeTextTypeUniformWithConfiguration(Theme.LABEL + 1, 15, 1, TypedValue.COMPLEX_UNIT_SP);
-        button.setBackground(Theme.framedCell(this));
+        int room = dp((int) Theme.ROOM);
+        button.setPadding(room + dp(12), room, room + dp(12), room);
+        button.setMinHeight(dp(54));
+        button.setMinimumHeight(dp(54));
+        button.setAutoSizeTextTypeUniformWithConfiguration(Theme.LABEL + 2, 15, 1, TypedValue.COMPLEX_UNIT_SP);
+        button.setBackground(Theme.control(this));
         button.setStateListAnimator(null);
         button.setOnClickListener(action);
         return button;
     }
 
     /**
-     * the split button: a key block and a label plate in one dark frame, the
-     * plate lit for the main action. The line under the label, if any, says
-     * what it acts on, cut short with an ellipsis rather than shrunk.
+     * the split button: the controller's key and the label in one outline, a
+     * hairline between them, all of it lit for the main action. The line under
+     * the label, if any, says what it acts on, cut short rather than shrunk.
      */
     private LinearLayout split(String key, String label, boolean primary, View.OnClickListener action) {
         LinearLayout frame = new LinearLayout(this);
         frame.setOrientation(LinearLayout.HORIZONTAL);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_focused}, Theme.box(this, Theme.ICE, 4));
-        states.addState(new int[] {android.R.attr.state_pressed}, Theme.box(this, Theme.DENIM, 4));
-        states.addState(new int[] {}, Theme.box(this, Theme.WELL, 4));
-        frame.setBackground(states);
-        frame.setPadding(dp(3), dp(3), dp(3), dp(3));
+        frame.setGravity(Gravity.CENTER_VERTICAL);
+        frame.setBackground(primary ? Theme.primary(this) : Theme.control(this));
+        int room = dp((int) Theme.ROOM);
+        frame.setPadding(room, room, room, room);
         frame.setFocusable(true);
         frame.setClickable(true);
         frame.setOnClickListener(action);
-        TextView glyph = Theme.key(this, key, primary);
-        frame.addView(glyph, new LinearLayout.LayoutParams(dp(key.length() > 1 ? 52 : 36), ViewGroup.LayoutParams.MATCH_PARENT));
+        int ink = primary ? Theme.ON_LIT : Theme.TEXT;
+        LinearLayout keyZone = new LinearLayout(this);
+        keyZone.setGravity(Gravity.CENTER);
+        keyZone.addView(Theme.glyph(this, key, false, ink), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20)));
+        keyZone.setPadding(dp(10), 0, dp(10), 0);
+        frame.addView(keyZone, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View rule = new View(this);
+        rule.setBackgroundColor(primary ? 0x2E000000 : Theme.OUTLINE);
+        frame.addView(rule, new LinearLayout.LayoutParams(Math.max(1, dp(1)), ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout plate = new LinearLayout(this);
         plate.setOrientation(LinearLayout.VERTICAL);
-        plate.setGravity(primary ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+        plate.setGravity(Gravity.CENTER_VERTICAL);
         plate.setPadding(dp(12), 0, dp(10), 0);
-        plate.setBackground(primary ? Theme.lit(this) : Theme.box(this, Theme.SEAM, 2));
-        TextView name = Theme.wide(new TextView(this), 14, true);
+        TextView name = Theme.wide(new TextView(this), 16, true);
         name.setText(label);
-        name.setTextColor(primary ? Theme.NAVY : Theme.SNOW);
+        name.setTextColor(ink);
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         plate.addView(name);
-        LinearLayout.LayoutParams plateParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        plateParams.setMargins(dp(3), 0, 0, 0);
-        frame.addView(plate, plateParams);
+        frame.addView(plate, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         return frame;
     }
 
     /** the line under a split button's label. */
     private TextView splitLine(LinearLayout split) {
-        LinearLayout plate = (LinearLayout) split.getChildAt(1);
+        LinearLayout plate = (LinearLayout) split.getChildAt(2);
         if (plate.getChildCount() > 1) {
             return (TextView) plate.getChildAt(1);
         }
-        TextView line = Theme.mono(new TextView(this), Theme.LABEL, Theme.NAVY, true);
+        TextView line = Theme.mono(new TextView(this), Theme.LABEL, Theme.ON_LIT, true);
+        line.setAlpha(0.8f);
         line.setMaxLines(1);
         line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        line.setLetterSpacing(0.04f);
         plate.addView(line);
         return line;
     }
 
     // ---- the games page
 
-    /** the games page's parts, laid out by layOutGames for the screen's shape. */
-    private void makeGamesPage(LinearLayout page) {
-        // the chosen game's panel: a drawing's corners, the logo, the game
-        infoPanel = new LinearLayout(this);
-        infoPanel.setOrientation(LinearLayout.VERTICAL);
-        infoPanel.setPadding(dp(16), dp(14), dp(16), dp(14));
-        android.graphics.drawable.LayerDrawable panel = new android.graphics.drawable.LayerDrawable(new Drawable[] {
-            Theme.background(this, Theme.PANEL), Theme.cropMarks(this)});
-        infoPanel.setBackground(panel);
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView mark = new ImageView(this);
-        int markId = getResources().getIdentifier("pn_mark", "drawable", getPackageName());
-        if (markId != 0) {
-            mark.setImageResource(markId);
-            mark.setColorFilter(Theme.ICE);
+    /** the tiles' icons, in pixels: the whole multiple of 48 nearest 72dp, between 56dp and 104dp. */
+    private int tilePixels() {
+        float density = getResources().getDisplayMetrics().density;
+        int best = 0;
+        for (int times = 1; times <= 6; times++) {
+            float size = 48 * times / density;
+            if (size >= 56 && size <= 104 && (best == 0 || Math.abs(size - 72) < Math.abs(48 * best / density - 72))) {
+                best = times;
+            }
         }
-        head.addView(mark, new LinearLayout.LayoutParams(dp(18), dp(18)));
-        TextView word = Theme.wide(new TextView(this), 12, true);
-        word.setText("Pocket Native");
-        word.setTextColor(Theme.SNOW);
-        word.setPadding(dp(8), 0, 0, 0);
-        word.setMaxLines(1);
-        head.addView(word);
-        infoPanel.addView(head);
+        // a density no multiple suits: 72dp, drawn smooth
+        return best == 0 ? dp(72) : 48 * best;
+    }
 
-        infoIcon = new ImageView(this);
-        infoIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        infoIcon.setBackground(Theme.outline(this, Theme.SEAM, Theme.LINE, 1, 16));
-        infoIcon.setPadding(dp(8), dp(8), dp(8), dp(8));
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(88), dp(88));
-        iconParams.setMargins(0, dp(16), 0, dp(12));
-        infoPanel.addView(infoIcon, iconParams);
-
-        infoName = Theme.wide(new TextView(this), Theme.TITLE, true);
-        infoName.setTextColor(Theme.SNOW);
-        infoName.setMaxLines(2);
-        infoName.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        infoName.setLineSpacing(0, 0.95f);
-        infoPanel.addView(infoName);
-
-        empty = Theme.body(new TextView(this), Theme.HELP, Theme.HAZE);
-        empty.setPadding(0, dp(6), 0, 0);
-        infoPanel.addView(empty);
-
-        // the data plate: facts about the game, boxed like a label on a machine
-        infoPlate = new LinearLayout(this);
-        infoPlate.setBackground(Theme.outline(this, 0, Theme.LINE, 1, 3));
-        infoId = plateCell(infoPlate, "Title ID");
-        infoBuilt = plateCell(infoPlate, "Built with");
-        LinearLayout.LayoutParams plateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plateParams.setMargins(0, dp(10), 0, 0);
-        infoPanel.addView(infoPlate, plateParams);
-
-        View spring = new View(this);
-        infoPanel.addView(spring, new LinearLayout.LayoutParams(1, 0, 1));
-        infoHints = new LinearLayout(this);
-        infoHints.setOrientation(LinearLayout.HORIZONTAL);
-        infoHints.setGravity(Gravity.CENTER_VERTICAL);
-        hint(infoHints, "A", "Play", true);
-        hint(infoHints, "Y", "Options", false);
-        hint(infoHints, "L R", "Tab", false);
-        infoPanel.addView(infoHints);
-
-        // the grid, Options and Play
-        gridSide = new LinearLayout(this);
-        gridSide.setOrientation(LinearLayout.VERTICAL);
-        gridSide.setPadding(dp(12), dp(10), dp(12), dp(12));
+    /** the games page: the grid of icons, Options and Play under it; the game itself is on the deck. */
+    private void makeGamesPage(LinearLayout page) {
+        page.setPadding(dp(10), dp(4), dp(10), dp(10));
         grid = new GridView(this);
         grid.setNumColumns(GridView.AUTO_FIT);
-        grid.setColumnWidth(dp(68));
+        grid.setColumnWidth(tilePixels() + 2 * dp((int) Theme.ROOM));
         grid.setStretchMode(GridView.STRETCH_SPACING_UNIFORM);
-        grid.setHorizontalSpacing(dp(10));
-        grid.setVerticalSpacing(dp(10));
-        grid.setSelector(Theme.outline(this, 0, Theme.ICE, 2.5f, 16));
-        grid.setDrawSelectorOnTop(true);
+        grid.setHorizontalSpacing(dp(4));
+        grid.setVerticalSpacing(dp(4));
+        // the tiles draw their own ring
+        grid.setSelector(new ColorDrawable(0));
         grid.setClipToPadding(false);
-        grid.setPadding(dp(4), dp(4), dp(4), dp(4));
         list = new GameList();
         grid.setAdapter(list);
         grid.setOnItemClickListener((parent, tile, position, id) -> {
@@ -490,7 +593,7 @@ public final class Launcher extends Activity {
             showGame(games.get(position), null);
             return true;
         });
-        gridSide.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        page.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         optionsButton = split("Y", "Options", false, v -> {
@@ -507,126 +610,28 @@ public final class Launcher extends Activity {
         playSub = splitLine(play);
         playButton = play;
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.7f);
-        playParams.setMargins(dp(8), 0, 0, 0);
+        playParams.setMargins(dp(2), 0, 0, 0);
         footer.addView(play, playParams);
-        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
-        footerParams.setMargins(0, dp(10), 0, 0);
-        gridSide.addView(footer, footerParams);
-        layOutGames(page);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        footerParams.setMargins(0, dp(6), 0, 0);
+        page.addView(footer, footerParams);
     }
 
-    /**
-     * side by side on a wide screen, as the 3DS's two screens would be; the
-     * panel above the grid on a square or upright one. Parts that don't fit
-     * go before text gets smaller: the hints, then the plate's second cell.
-     */
-    private void layOutGames(LinearLayout page) {
-        Configuration config = getResources().getConfiguration();
-        int wide = config.screenWidthDp, high = config.screenHeightDp;
-        page.removeAllViews();
-        boolean beside = wide > high * 1.15f;
-        page.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        int panelWide = beside ? Math.max(180, Math.min(320, Math.round(wide * 0.4f))) : wide;
-        int panelHigh = beside ? high - 58 : Math.round((high - 58) * 0.42f);
-        if (beside) {
-            page.addView(infoPanel, new LinearLayout.LayoutParams(dp(panelWide), ViewGroup.LayoutParams.MATCH_PARENT));
-            View seam = new View(this);
-            seam.setBackgroundColor(Theme.SEAM);
-            page.addView(seam, new LinearLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT));
-            page.addView(gridSide, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        } else {
-            page.addView(infoPanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(panelHigh)));
-            page.addView(gridSide, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        }
-        // the icon smaller, the plate stacked and the hints gone where space is short
-        int icon = panelHigh < 280 || panelWide < 220 ? 64 : 88;
-        LinearLayout.LayoutParams iconParams = (LinearLayout.LayoutParams) infoIcon.getLayoutParams();
-        iconParams.width = dp(icon);
-        iconParams.height = dp(icon);
-        iconParams.topMargin = dp(panelHigh < 280 ? 8 : 16);
-        infoIcon.setLayoutParams(iconParams);
-        infoName.setTextSize(TypedValue.COMPLEX_UNIT_SP, panelWide < 260 ? Theme.TITLE_SMALL : Theme.TITLE);
-        infoPlate.setOrientation(panelWide < 240 ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        infoHints.setVisibility(panelHigh >= 300 && panelWide >= 280 ? View.VISIBLE : View.GONE);
-        grid.setColumnWidth(dp(wide < 560 ? 60 : 68));
-    }
-
-    /** one labelled cell of the data plate; returns where its value goes. */
-    private TextView plateCell(LinearLayout plate, String label) {
-        LinearLayout cell = new LinearLayout(this);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setPadding(dp(8), dp(5), dp(8), dp(6));
-        TextView name = Theme.mono(new TextView(this), Theme.LABEL, Theme.MIST, true);
-        name.setText(label);
-        name.setMaxLines(1);
-        cell.addView(name);
-        TextView value = Theme.mono(new TextView(this), 13, Theme.SNOW, false);
-        value.setMaxLines(1);
-        value.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        cell.addView(value);
-        if (plate.getChildCount() > 0) {
-            View line = new View(this);
-            line.setBackgroundColor(Theme.LINE);
-            line.setTag("divider");
-            plate.addView(line, new LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-        plate.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        return value;
-    }
-
-    /** a key and what it does, for the hint row under the panel. */
-    private void hint(LinearLayout row, String keys, String does, boolean primary) {
-        for (String key : keys.split(" ")) {
-            TextView glyph = Theme.mono(new TextView(this), Theme.LABEL, Theme.NAVY, false);
-            glyph.setText(key);
-            glyph.setGravity(Gravity.CENTER);
-            glyph.setBackground(Theme.box(this, primary ? Theme.FLAME : Theme.SNOW, 2));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(18), dp(18));
-            params.setMargins(0, 0, dp(4), 0);
-            row.addView(glyph, params);
-        }
-        TextView label = Theme.body(new TextView(this), Theme.HELP, Theme.HAZE);
-        label.setText(does);
-        label.setPadding(dp(2), 0, dp(14), 0);
-        label.setMaxLines(1);
-        row.addView(label);
-    }
-
-    /** the game shown in the panel and lit on the grid; null for none. */
+    /** the game shown on the deck and ringed on the grid; null for none. */
     private void choose(File game) {
-        if (game != null && game.equals(chosen) && infoName.getText().length() > 0) {
+        if (game != null && game.equals(chosen)) {
             return;
         }
         chosen = game;
         boolean none = game == null;
         boolean shared = !none && downloadPlay(game);
-        infoName.setText(none ? "Nothing in the pocket yet" : name(game));
-        Bitmap bitmap = none ? null : BitmapFactory.decodeFile(new File(game, "icon.png").getPath());
-        if (bitmap != null) {
-            // the 48 pixel icon kept sharp as it grows
-            BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
-            drawable.setFilterBitmap(false);
-            infoIcon.setImageDrawable(drawable);
-            infoIcon.clearColorFilter();
-        } else {
-            int markId = getResources().getIdentifier("pn_mark", "drawable", getPackageName());
-            if (markId != 0) {
-                infoIcon.setImageResource(markId);
-                infoIcon.setColorFilter(none ? Theme.MIST : Theme.ICE);
-            }
-        }
-        infoPlate.setVisibility(none || shared ? View.GONE : View.VISIBLE);
-        if (!none && !shared) {
-            infoId.setText(game.getName());
-            String with = builtWith(game);
-            infoBuilt.setText(with.isEmpty() ? "not known" : with);
-        }
         playSub.setText(none ? "" : name(game));
         playButton.setEnabled(!none);
-        playButton.setAlpha(none ? 0.5f : 1f);
+        playButton.setAlpha(none ? 0.4f : 1f);
         optionsButton.setEnabled(!none && !shared);
-        optionsButton.setAlpha(!none && !shared ? 1f : 0.5f);
+        optionsButton.setAlpha(!none && !shared ? 1f : 0.4f);
         list.notifyDataSetChanged();
+        updateDeck();
     }
 
     /** the shoulder buttons step through the tabs; Y opens the chosen game's options. */
@@ -1006,10 +1011,9 @@ public final class Launcher extends Activity {
             }
         }
         Collections.sort(games, (a, b) -> name(a).compareToIgnoreCase(name(b)));
-        empty.setText(!Environment.isExternalStorageManager() && prefs().getBoolean("pocket_native_folder", false)
+        emptyText = (!Environment.isExternalStorageManager() && prefs().getBoolean("pocket_native_folder", false)
                 ? "Your games are in the PocketNative folder. To see them again, let Pocket Native manage all files: Settings, Games and storage, Keep games in a PocketNative folder."
-                : "No games yet. Build makes one on this phone from your own ROM, Add game adds a folder or pack file that Pocket Native's kit built on a PC.");
-        empty.setVisibility(games.isEmpty() ? View.VISIBLE : View.GONE);
+                : "No games yet. Build makes one on this device from your own game, and the + tile adds a folder or pack file that Pocket Native's kit built on a PC.");
         // Download Play, always there after the games, on the storage new games go on
         if (!volumes().isEmpty()) {
             File shown = Folders.game(volumes().get(0), DOWNLOAD_PLAY);
@@ -1026,6 +1030,7 @@ public final class Launcher extends Activity {
             choose(games.isEmpty() || (games.size() == 1 && downloadPlay(games.get(0))) ? null : games.get(0));
         }
         list.notifyDataSetChanged();
+        updateDeck();
         // the games as the app's shortcuts too, for launchers that list them
         ShortcutManager shortcuts = getSystemService(ShortcutManager.class);
         if (shortcuts != null) {
@@ -1095,35 +1100,41 @@ public final class Launcher extends Activity {
         @Override
         public View getView(int position, View reused, ViewGroup parent) {
             Square tile = new Square(Launcher.this);
+            int room = dp((int) Theme.ROOM);
+            tile.setPadding(room, room, room, room);
+            FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             if (position >= games.size()) {
-                tile.setBackground(Theme.stitched(Launcher.this, 0x809ADBFE, 16));
-                TextView plus = Theme.body(new TextView(Launcher.this), 28, Theme.ICE);
+                tile.setBackground(Theme.tile(Launcher.this, false));
+                TextView plus = Theme.body(new TextView(Launcher.this), 26, Theme.LIT);
                 plus.setText("+");
                 plus.setGravity(Gravity.CENTER);
-                tile.addView(plus, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                plus.setBackground(Theme.dashed(Launcher.this, 7));
+                tile.addView(plus, fill);
                 tile.setContentDescription("Add game");
                 return tile;
             }
             File folder = games.get(position);
-            boolean lit = folder.equals(chosen);
-            tile.setBackground(lit ? Theme.outline(Launcher.this, Theme.POCKET, Theme.ICE, 2.5f, 16) : Theme.outline(Launcher.this, Theme.POCKET, Theme.SEAM, 1, 16));
+            tile.setBackground(Theme.tile(Launcher.this, folder.equals(chosen)));
             tile.setContentDescription(name(folder));
             Bitmap bitmap = BitmapFactory.decodeFile(new File(folder, "icon.png").getPath());
             if (bitmap != null) {
+                // the icon edge to edge, its pixels whole where the size allows
                 ImageView icon = new ImageView(Launcher.this);
-                BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
-                drawable.setFilterBitmap(false);
+                Drawable drawable = Theme.crisp(Launcher.this, bitmap);
+                ((BitmapDrawable) drawable).setFilterBitmap(tilePixels() % 48 != 0);
                 icon.setImageDrawable(drawable);
-                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                icon.setPadding(dp(8), dp(8), dp(8), dp(8));
-                tile.addView(icon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                icon.setScaleType(ImageView.ScaleType.FIT_XY);
+                icon.setBackground(Theme.box(Launcher.this, Theme.CELL, 7));
+                icon.setClipToOutline(true);
+                tile.addView(icon, fill);
             } else {
                 // no icon: the name's first letters, as on a blank cartridge label
-                TextView label = Theme.wide(new TextView(Launcher.this), 15, true);
+                TextView label = Theme.wide(new TextView(Launcher.this), 17, true);
                 label.setText(downloadPlay(folder) ? "DL" : initials(name(folder)));
-                label.setTextColor(Theme.HAZE);
+                label.setTextColor(Theme.QUIET);
                 label.setGravity(Gravity.CENTER);
-                tile.addView(label, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                label.setBackground(Theme.outline(Launcher.this, 0, Theme.OUTLINE, 1, 7));
+                tile.addView(label, fill);
             }
             return tile;
         }
@@ -1255,34 +1266,21 @@ public final class Launcher extends Activity {
         gamePage.post(() -> gamePage.scrollTo(0, y));
     }
 
+    /**
+     * a game's page: Play first, then what changes how it plays, then what can
+     * be added to it, then what can be done with it. Each a row that says what
+     * it does under its name: the deck shows the game itself.
+     */
     private void firstPage(LinearLayout page, File game) {
         page.addView(title(name(game), v -> {
             shownGame = null;
             showTab(GAMES);
             refresh();
         }));
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(16), dp(8), dp(16), 0);
-        ImageView icon = new ImageView(this);
-        Bitmap bitmap = BitmapFactory.decodeFile(new File(game, "icon.png").getPath());
-        if (bitmap != null) {
-            // the 48 pixel icon twice its size, kept sharp
-            BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
-            drawable.setFilterBitmap(false);
-            icon.setImageDrawable(drawable);
-        }
-        head.addView(icon, new LinearLayout.LayoutParams(dp(96), dp(96)));
-        String with = builtWith(game);
-        TextView about = text(game.getName() + "\n" + (with.isEmpty() ? "Built with a version not known" : "Built with Pocket Native " + with), 13, 0xFF999999);
-        about.setPadding(dp(16), 0, 0, 0);
-        head.addView(about);
-        page.addView(head);
         LinearLayout playGame = split("A", "Play", true, v -> play(game));
         splitLine(playGame).setText(name(game));
         LinearLayout.LayoutParams playParams = across();
-        playParams.height = dp(52);
+        playParams.height = dp(58);
         page.addView(playGame, playParams);
 
         page.addView(heading("Settings for this game"));
@@ -1316,11 +1314,6 @@ public final class Launcher extends Activity {
             for (Cheats.Cheat cheat : cheats) {
                 on += cheat.enabled ? 1 : 0;
             }
-            View line = new View(this);
-            line.setBackgroundColor(Theme.SEAM);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            params.setMargins(0, dp(16), 0, 0);
-            page.addView(line, params);
             page.addView(row("Advanced settings", file.table("advanced") != null ? "Changed for this game" : "Speed hacks, and switches for games that don't run right",
                     v -> showGame(game, "advanced")));
             page.addView(row("Button mapping", buttons != null && !buttons.entries.isEmpty() ? "Changed for this game" : "As the controls set them", v -> showGame(game, "buttons")));
@@ -1328,29 +1321,29 @@ public final class Launcher extends Activity {
                 page.addView(row("Cheats", on + " of " + cheats.size() + " on", v -> showGame(game, "cheats")));
             }
         }
-        page.addView(button("Import cheats", v -> {
+
+        page.addView(heading("Add-ons"));
+        page.addView(row("Import cheats", "A Citra or Azahar cheat file", v -> {
             prefs().edit().putString("cheats_for", game.getPath()).apply();
             startActivityForResult(openable(), IMPORT_CHEATS);
-        }), across());
-        page.addView(help("A Citra or Azahar cheat file."));
-        page.addView(button("Add cheats", v -> addCheats(game)), across());
-        page.addView(help("Type or paste Gateway codes."));
-        page.addView(button("Import amiibo", v -> {
+        }));
+        page.addView(row("Add cheats", "Type or paste Gateway codes", v -> addCheats(game)));
+        page.addView(row("Import amiibo", "amiibo .bin dumps, for all games; pick one in the game's menu", v -> {
             prefs().edit().putString("amiibo_for", game.getPath()).apply();
             startActivityForResult(openable().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), IMPORT_AMIIBO);
-        }), across());
-        page.addView(help("amiibo .bin dumps, for all games. Pick one in the game's menu."));
-        page.addView(button("Import texture pack", v -> {
+        }));
+        boolean textured = textures(game).isDirectory();
+        page.addView(row(textured ? "Replace texture pack" : "Import texture pack",
+                textured ? "A new one replaces the one this game has" : "A Citra or Azahar texture pack folder", v -> {
             if (gameProcess() != 0) {
                 Toast.makeText(this, "Close the game first", Toast.LENGTH_LONG).show();
                 return;
             }
             prefs().edit().putString("textures_for", game.getPath()).apply();
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_TEXTURES);
-        }), across());
-        page.addView(help(textures(game).isDirectory() ? "A new one replaces the one this game has." : "A Citra or Azahar texture pack folder."));
-        if (textures(game).isDirectory()) {
-            page.addView(button("Remove texture pack", v -> new AlertDialog.Builder(this).setTitle("Remove the texture pack?")
+        }));
+        if (textured) {
+            page.addView(row("Remove texture pack", "The game's own textures come back", v -> new AlertDialog.Builder(this).setTitle("Remove the texture pack?")
                     .setPositiveButton("Remove", (picked, button) -> {
                         if (gameProcess() != 0) {
                             Toast.makeText(this, "Close the game first", Toast.LENGTH_LONG).show();
@@ -1359,25 +1352,24 @@ public final class Launcher extends Activity {
                         deleteAll(textures(game));
                         showGame(game, gamePart);
                     })
-                    .setNegativeButton("Cancel", null).show()), across());
+                    .setNegativeButton("Cancel", null).show()));
         }
         File[] mods = mods(game).listFiles((java.io.FileFilter) folder -> folder.isDirectory() && !folder.getName().startsWith("."));
         if (mods != null) {
             java.util.Arrays.sort(mods);
             for (File mod : mods) {
-                page.addView(row(mod.getName(), new File(mod, "off").exists() ? "Off" : "On", v -> modMenu(game, mod)));
+                page.addView(row(mod.getName(), "Mod, " + (new File(mod, "off").exists() ? "off" : "on"), v -> modMenu(game, mod)));
             }
         }
-        page.addView(button("Import mod", v -> {
+        page.addView(row("Import mod", "A mod folder with a romfs folder, code.ips or code.bps inside", v -> {
             if (gameProcess() != 0) {
                 Toast.makeText(this, "Close the game first", Toast.LENGTH_LONG).show();
                 return;
             }
             prefs().edit().putString("mod_for", game.getPath()).apply();
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_MOD);
-        }), across());
-        page.addView(help("A mod folder with a romfs folder, code.ips or code.bps inside."));
-        page.addView(button("Import save", v -> {
+        }));
+        page.addView(row("Import save", "A save folder from Checkpoint, JKSM or Citra; it replaces this game's", v -> {
             if (gameProcess() != 0) {
                 Toast.makeText(this, "Close the game first", Toast.LENGTH_LONG).show();
                 return;
@@ -1389,11 +1381,12 @@ public final class Launcher extends Activity {
                         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_SAVE);
                     })
                     .setNegativeButton("Cancel", null).show();
-        }), across());
-        page.addView(help("A save folder from Checkpoint, JKSM or Citra."));
-        page.addView(button("Add to the home screen", v -> pin(game)), across());
-        page.addView(button("Copy to a handheld or another phone", v -> copyGame(game)), across());
-        page.addView(button("Delete", v -> deleteGame(game)), across());
+        }));
+
+        page.addView(heading("This game"));
+        page.addView(row("Add to the home screen", "A shortcut that starts it straight away", v -> pin(game)));
+        page.addView(row("Copy to a handheld or another phone", "With its saves, to a folder or a storage you pick", v -> copyGame(game)));
+        page.addView(row("Delete", "From this device, its saves too", v -> deleteGame(game)));
     }
 
     private void copyGame(File game) {
@@ -2250,10 +2243,10 @@ public final class Launcher extends Activity {
                     pick.picked(which);
                 })
                 .show());
-        line.addView(value, new LinearLayout.LayoutParams(dp(160), dp(48)));
+        line.addView(value, new LinearLayout.LayoutParams(dp(168), dp(56)));
         section.addView(line);
         if (!help.isEmpty()) {
-            TextView about = Theme.body(new TextView(this), Theme.HELP, Theme.MIST);
+            TextView about = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
             about.setText(help);
             section.addView(about);
         }
@@ -2343,20 +2336,20 @@ public final class Launcher extends Activity {
     private TextView text(String words, int sp, int color) {
         TextView view = Theme.body(new TextView(this), sp, palette(color));
         view.setText(words);
-        view.setPadding(0, dp(6), 0, dp(6));
+        view.setPadding(dp(6), dp(6), dp(6), dp(6));
         return view;
     }
 
-    /** the old greys and white as Night Pocket's colours. */
+    /** the old greys and white as Graphite's colours. */
     private static int palette(int color) {
         switch (color) {
             case Color.WHITE:
-                return Theme.SNOW;
+                return Theme.TEXT;
             case 0xFFBBBBBB:
-                return Theme.HAZE;
+                return Theme.QUIET;
             case 0xFF999999:
             case 0xFF777777:
-                return Theme.MIST;
+                return Theme.QUIET;
             case 0xFFE07070:
                 return Theme.ALERT;
             default:
@@ -2374,7 +2367,7 @@ public final class Launcher extends Activity {
     private void makeBuildPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(8), dp(16), dp(24));
+        page.setPadding(dp(8), dp(4), dp(8), dp(24));
         LinearLayout title = new LinearLayout(this);
         title.setOrientation(LinearLayout.HORIZONTAL);
         title.setGravity(Gravity.CENTER_VERTICAL);
@@ -2393,7 +2386,7 @@ public final class Launcher extends Activity {
         page.addView(folderLabel);
         CheckBox precache = new CheckBox(this);
         precache.setText("Precache shaders");
-        Theme.check(precache, Theme.SNOW, 16);
+        Theme.check(precache, Theme.TEXT, 16);
         precache.setChecked(prefs().getBoolean("build_precache", true));
         precache.setOnCheckedChangeListener((box, checked) -> prefs().edit().putBoolean("build_precache", checked).apply());
         page.addView(precache);
@@ -2410,7 +2403,7 @@ public final class Launcher extends Activity {
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
         page.addView(romList);
-        startButton = button("Start", v -> startBuilds());
+        startButton = button("Build", v -> startBuilds());
         // the page's main action, lit like Play
         startButton.setSelected(true);
         startButton.setEnabled(false);
@@ -2424,7 +2417,7 @@ public final class Launcher extends Activity {
         totalBar = bar();
         buildTime = new android.widget.Chronometer(this);
         buildTime.setTextSize(13);
-        buildTime.setTextColor(Theme.MIST);
+        buildTime.setTextColor(Theme.QUIET);
         buildTime.setFormat("Time: %s");
         buildTime.setVisibility(View.GONE);
         noteLabel = text("", 13, 0xFF999999);
@@ -2503,7 +2496,7 @@ public final class Launcher extends Activity {
         for (int i = 0; i < labels.size(); i++) {
             CheckBox check = new CheckBox(this);
             check.setText(labels.get(i));
-            Theme.check(check, Theme.SNOW, 15);
+            Theme.check(check, Theme.TEXT, 15);
             check.setChecked(ticked.get(i));
             check.setOnCheckedChangeListener((box, checked) -> updateStart());
             romChecks.add(check);
@@ -2511,7 +2504,7 @@ public final class Launcher extends Activity {
             for (Extra extra : updating ? Collections.<Extra>emptyList() : foundExtras.getOrDefault(foundRoms.get(i), Collections.emptyList())) {
                 CheckBox box = new CheckBox(this);
                 box.setText(extra.name + "  (" + extra.detail + ")");
-                Theme.check(box, Theme.HAZE, 14);
+                Theme.check(box, Theme.QUIET, 14);
                 box.setChecked(extra.on);
                 box.setOnCheckedChangeListener((view, checked) -> extra.on = checked);
                 LinearLayout.LayoutParams indent = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2643,7 +2636,8 @@ public final class Launcher extends Activity {
     private void updateStart() {
         long ticked = romChecks.stream().filter(CheckBox::isChecked).count();
         startButton.setEnabled(ticked > 0 && !building);
-        startButton.setText(ticked > 1 ? "Start, " + ticked + " games" : "Start");
+        startButton.setAlpha(ticked > 0 && !building ? 1f : 0.4f);
+        startButton.setText(ticked > 1 ? "Build " + ticked + " games" : "Build");
     }
 
     /** the ticked games built one after another by Builder, in its own process, its progress coming back here. */
@@ -2802,6 +2796,8 @@ public final class Launcher extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // the deck on the other display, given back to the launcher by the game that had it
+        showDeckScreen();
         // a builder that died never said it finished
         if (building && !busyBuilding()) {
             building = false;
@@ -4033,7 +4029,9 @@ public final class Launcher extends Activity {
                     File flag = oneScreen();
                     if (which == 0) {
                         flag.delete();
+                        showDeckScreen();
                     } else {
+                        hideDeckScreen();
                         flag.getParentFile().mkdirs();
                         try {
                             new FileOutputStream(flag).close();
@@ -4381,7 +4379,7 @@ public final class Launcher extends Activity {
         if (updateOut != null) {
             page.addView(help("Pocket Native " + updateOut + " is out."));
             Button update = button("Update", v -> update());
-            update.setBackground(signal());
+            update.setBackground(Theme.signal(this));
             update.setTextColor(Theme.SIGNAL);
             page.addView(update, across());
         } else {
@@ -4399,34 +4397,52 @@ public final class Launcher extends Activity {
         return page;
     }
 
-    /** a page's name, with Back before it on a page under another. */
+    /** a page's name, with Back before it on a page under another: B and an arrow in one outline. */
     private View title(String words, View.OnClickListener back) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(10), dp(16), dp(4));
+        row.setPadding(dp(8), dp(4), dp(14), dp(2));
         if (back != null) {
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(104), dp(44));
-            params.setMargins(0, 0, dp(14), 0);
-            row.addView(split("B", "Back", false, back), params);
+            LinearLayout button = new LinearLayout(this);
+            button.setGravity(Gravity.CENTER);
+            button.setBackground(Theme.control(this));
+            int room = dp((int) Theme.ROOM);
+            button.setPadding(room + dp(10), room, room + dp(12), room);
+            button.setFocusable(true);
+            button.setClickable(true);
+            button.setOnClickListener(back);
+            button.setContentDescription("Back");
+            button.addView(Theme.glyph(this, "B", false, Theme.TEXT), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20)));
+            TextView arrow = Theme.body(new TextView(this), 20, Theme.TEXT);
+            arrow.setText("\u2039");
+            arrow.setIncludeFontPadding(false);
+            arrow.setPadding(dp(8), 0, 0, dp(2));
+            button.addView(arrow);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
+            params.setMargins(0, 0, dp(10), 0);
+            row.addView(button, params);
+        } else {
+            row.setPadding(dp(14), dp(12), dp(14), dp(4));
         }
-        TextView name = Theme.wide(new TextView(this), Theme.TITLE, true);
+        TextView name = Theme.wide(new TextView(this), Theme.TITLE_SMALL + 2, true);
         name.setText(words);
-        name.setTextColor(Theme.SNOW);
+        name.setTextColor(Theme.TEXT);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return row;
     }
 
-    /** a line that opens a page: its name, what's there under it, and an arrow. */
+    /** a line that opens a page or does a thing: its name, what's there under it, and an arrow. */
     private View row(String name, String about, View.OnClickListener open) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        int room = dp((int) Theme.ROOM);
+        row.setPadding(room + dp(14), room + dp(9), room + dp(12), room + dp(9));
         row.setMinimumHeight(dp(60));
-        row.setBackground(highlight(Theme.POCKET));
+        row.setBackground(Theme.row(this));
         row.setFocusable(true);
         row.setClickable(true);
         row.setOnClickListener(open);
@@ -4438,50 +4454,52 @@ public final class Launcher extends Activity {
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         words.addView(title);
         if (!about.isEmpty()) {
-            TextView under = Theme.body(new TextView(this), Theme.HELP, Theme.MIST);
+            TextView under = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
             under.setText(about);
-            under.setPadding(0, dp(2), 0, 0);
+            under.setMaxLines(2);
+            under.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            under.setPadding(0, dp(1), 0, 0);
             words.addView(under);
         }
         row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView arrow = Theme.mono(new TextView(this), Theme.BODY, Theme.MIST, false);
+        TextView arrow = Theme.body(new TextView(this), 20, Theme.QUIET);
         arrow.setText("\u203A");
         arrow.setPadding(dp(12), 0, 0, 0);
         row.addView(arrow);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(3), dp(16), dp(3));
+        box.setPadding(dp(8), 0, dp(8), 0);
         box.addView(row);
         return box;
     }
 
-    /** a button across the page, in from its edges. */
+    /** a button across the page, in from its edges; its outline is 4dp in from these. */
     private LinearLayout.LayoutParams across() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        params.setMargins(dp(16), dp(16), dp(16), 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        params.setMargins(dp(8), dp(10), dp(8), 0);
         return params;
     }
 
-    /** what a button or a page is for, small and grey. */
+    /** what a button or a page is for, quiet. */
     private TextView help(String words) {
-        TextView view = Theme.body(new TextView(this), Theme.HELP, Theme.MIST);
+        TextView view = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
         view.setText(words);
-        view.setPadding(dp(16), dp(6), dp(16), 0);
+        view.setPadding(dp(14), dp(6), dp(14), 0);
         return view;
     }
 
     private TextView note(String words) {
-        TextView view = Theme.body(new TextView(this), Theme.HELP, Theme.MIST);
+        TextView view = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
         view.setText(words);
-        view.setPadding(dp(16), dp(20), dp(16), 0);
+        view.setPadding(dp(14), dp(20), dp(14), 0);
         return view;
     }
 
     /** a group of settings' name: a spec-sheet label. */
     private TextView heading(String words) {
-        TextView view = Theme.mono(new TextView(this), Theme.LABEL, Theme.ICE, true);
+        TextView view = Theme.mono(new TextView(this), Theme.LABEL, Theme.QUIET, true);
         view.setText(words);
-        view.setPadding(dp(16), dp(24), dp(16), dp(2));
+        view.setPadding(dp(14), dp(22), dp(14), dp(6));
         return view;
     }
 
@@ -4562,50 +4580,54 @@ public final class Launcher extends Activity {
     }
 
     /**
-     * a setting: its name, what it does, and a button for each choice, three
-     * to a row, the one chosen lit.
+     * a setting: its name, what it does, and its choices in one outline, the
+     * one chosen lit. Two short ones, Off and On, sit beside the name where
+     * there's room; more go under it, as many to a row as fit.
      */
     private View choice(String title, String help, String[] labels, int chosen, boolean enabled, Pick pick) {
         LinearLayout section = new LinearLayout(this);
         section.setOrientation(LinearLayout.VERTICAL);
-        section.setPadding(dp(16), dp(16), dp(16), 0);
+        section.setPadding(dp(14), dp(14), dp(14), 0);
+        int wide = getResources().getConfiguration().screenWidthDp - (deckHolder != null && deckHolder.getVisibility() == View.VISIBLE
+                && root.getOrientation() == LinearLayout.HORIZONTAL ? deckHolder.getLayoutParams().width * 160 / getResources().getDisplayMetrics().densityDpi : 0);
+        boolean rocker = labels.length == 2 && labels[0].length() <= 8 && labels[1].length() <= 8 && wide >= 340;
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
         TextView name = Theme.name(new TextView(this), Theme.NAME);
         name.setText(title);
-        section.addView(name);
+        words.addView(name);
         if (!help.isEmpty()) {
-            TextView about = Theme.body(new TextView(this), Theme.HELP, Theme.MIST);
+            TextView about = Theme.body(new TextView(this), Theme.HELP, Theme.QUIET);
             about.setText(help);
             about.setPadding(0, dp(2), 0, 0);
-            section.addView(about);
+            words.addView(about);
         }
+        head.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        section.addView(head);
         List<Button> buttons = new ArrayList<>();
-        // as many to a row as fit at 104dp each, the rows even, each row a frame of cells
-        int fit = Math.max(2, (getResources().getConfiguration().screenWidthDp - 32) / 104);
+        // as many to a row as fit at 96dp each, the rows even
+        int fit = rocker ? 2 : Math.max(2, (wide - 28) / 96);
         int rows = (labels.length + fit - 1) / fit;
         int across = (labels.length + rows - 1) / rows;
         LinearLayout row = null;
         for (int i = 0; i < labels.length; i++) {
             if (i % across == 0) {
-                row = new LinearLayout(this);
-                row.setBackground(Theme.box(this, Theme.WELL, 4));
-                row.setPadding(0, dp(3), dp(3), dp(3));
-                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-                rowParams.setMargins(0, dp(8), 0, 0);
-                section.addView(row, rowParams);
+                row = group();
+                if (rocker) {
+                    LinearLayout.LayoutParams rockerParams = new LinearLayout.LayoutParams(dp(Math.max(128, 16 + 13 * Math.max(labels[0].length(), labels[1].length()) * 2)), dp(38));
+                    rockerParams.setMargins(dp(14), 0, 0, 0);
+                    head.addView(row, rockerParams);
+                } else {
+                    LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+                    rowParams.setMargins(0, dp(8), 0, 0);
+                    section.addView(row, rowParams);
+                }
             }
             final int which = i;
-            Button button = new Button(this);
-            Theme.wide(button, 13, true);
-            button.setText(labels[i]);
-            button.setTextColor(Theme.quietCellText());
-            button.setBackground(Theme.cell(this));
-            button.setMaxLines(1);
-            button.setPadding(dp(4), 0, dp(4), dp(2));
-            button.setMinHeight(0);
-            button.setMinimumHeight(0);
-            button.setStateListAnimator(null);
-            button.setAutoSizeTextTypeUniformWithConfiguration(Theme.LABEL + 1, 13, 1, TypedValue.COMPLEX_UNIT_SP);
-            button.setOnClickListener(v -> {
+            Button button = segment(labels[i], v -> {
                 for (Button other : buttons) {
                     other.setSelected(other == v);
                 }
@@ -4613,16 +4635,22 @@ public final class Launcher extends Activity {
             });
             button.setSelected(i == chosen);
             button.setEnabled(enabled);
-            button.setAlpha(enabled ? 1f : 0.4f);
             buttons.add(button);
-            row.addView(button, cellWeight());
+            row.addView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         }
+        section.setAlpha(enabled ? 1f : 0.45f);
         // a last row with fewer cells keeps their width
         if (row != null && row.getChildCount() < across) {
-            for (int i = row.getChildCount(); i < across; i++) {
-                View gap = new View(this);
-                row.addView(gap, cellWeight());
-            }
+            row.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) row.getLayoutParams();
+            params.width = 0;
+            LinearLayout holder = new LinearLayout(this);
+            section.removeView(row);
+            holder.addView(row, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, row.getChildCount()));
+            holder.addView(new View(this), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, across - row.getChildCount()));
+            LinearLayout.LayoutParams holderParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+            holderParams.setMargins(0, dp(8), 0, 0);
+            section.addView(holder, holderParams);
         }
         return section;
     }
@@ -4682,7 +4710,7 @@ public final class Launcher extends Activity {
     public void onConfigurationChanged(Configuration changed) {
         super.onConfigurationChanged(changed);
         // turned: the games page and the choices laid out again for the new shape
-        layOutGames((LinearLayout) gamesPage);
+        arrange();
         if (tab == SETTINGS) {
             showSettings(category);
         } else if (tab == GAMES && shownGame != null) {

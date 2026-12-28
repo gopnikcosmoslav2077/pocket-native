@@ -3,77 +3,79 @@ package io.github.pocketnative;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.BitmapShader;
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
-import android.graphics.Rect;
-import android.graphics.Shader;
+import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.widget.TextView;
 
 /**
- * Night Pocket, the launcher's look: dark denim, white stitching, a blue
- * flame for whatever acts. Colours, type and the parts every control is
- * drawn from, so that buttons, toggles, tabs and pickers match: cells set
- * into a dark frame, the chosen one lit and raised.
+ * Graphite, the launcher's look: near-neutral greys that cheap panels can't
+ * wash blue, one hairline outline for every control, a solid fill for what's
+ * chosen or acts and nothing else filled, and one focus ring, the same
+ * everywhere, for the one thing the D-pad is on.
  *
  * Sizes are in dp and sp, so text is the same size on a 640x480 handheld as
- * on a phone; nothing is set smaller than the floors below.
+ * on a phone; nothing is set smaller than the floors below. A game's 48 pixel
+ * icon is sized in whole multiples of its pixels, so it stays sharp.
  */
 final class Theme {
     private Theme() {
     }
 
-    // ---- colours, from the logo
+    // ---- colours
     /** the background. */
-    static final int NIGHT = 0xFF0D1420;
-    /** the information panel, a shade lighter. */
-    static final int PANEL = 0xFF0F1830;
-    /** surfaces: rows and cards. */
-    static final int POCKET = 0xFF121D3A;
-    /** a cell in a frame, and lines. */
-    static final int SEAM = 0xFF22345F;
-    /** borders that need to show on a surface. */
-    static final int LINE = 0xFF2C4170;
-    /** the frame cells sit in. */
-    static final int WELL = 0xFF070B14;
-    /** the lit cell's lower edge. */
-    static final int DENIM = 0xFF0047EF;
-    /** whatever acts: Play, the chosen tab, an On. */
-    static final int FLAME = 0xFF3798FF;
-    /** text on flame. */
-    static final int NAVY = 0xFF01104F;
-    /** focus, stitching, highlights. */
-    static final int ICE = 0xFF9ADBFE;
+    static final int BG = 0xFF0A0B0D;
+    /** the panel beside or above the controls, and the other screen. */
+    static final int PANEL = 0xFF101215;
+    /** rows. */
+    static final int SURFACE = 0xFF16181C;
+    /** a tile with no icon, a progress bar's track. */
+    static final int CELL = 0xFF1B1E23;
+    /** every control's outline. */
+    static final int OUTLINE = 0xFF4A515C;
+    /** dividers, and boxes that hold no control. */
+    static final int LINE = 0xFF2C3037;
     /** text. */
-    static final int SNOW = 0xFFEAF4FF;
-    /** quiet text. */
-    static final int MIST = 0xFF8FA3C7;
-    /** help text, a step brighter than mist. */
-    static final int HAZE = 0xFFB7C6E2;
+    static final int TEXT = 0xFFF3F5F8;
+    /** quiet text: help, what's under a name, unchosen tabs. */
+    static final int QUIET = 0xFFAEB6C2;
+    /** whatever is chosen or acts: Play, the open tab, an On. */
+    static final int LIT = 0xFF4AA8FF;
+    /** lit, pressed. */
+    static final int LIT_PRESSED = 0xFF2F8FE8;
+    /** text on lit. */
+    static final int ON_LIT = 0xFF020A14;
+    /** the focus ring. */
+    static final int FOCUS = 0xFFFFFFFF;
     /** something needs you: an update, missing keys. Never decoration. */
-    static final int SIGNAL = 0xFFFF5A1F;
+    static final int SIGNAL = 0xFFFF6A2B;
     /** done, works. */
-    static final int MINT = 0xFF7FE0AE;
+    static final int OK = 0xFF7FE0AE;
     /** errors. */
     static final int ALERT = 0xFFFF8A80;
 
-    // ---- type, in sp; the floors are BODY and LABEL
+    // ---- type, in sp; the floors are HELP for reading and LABEL for mono capitals
     static final int TITLE = 22;
     static final int TITLE_SMALL = 18;
     static final int NAME = 16;
-    static final int BODY = 14;
-    static final int HELP = 13;
+    static final int BODY = 15;
+    static final int HELP = 14;
     static final int LABEL = 11;
+
+    /** the room kept round a control for its focus ring, so focus never moves the layout. */
+    static final float ROOM = 4;
 
     private static Typeface body, medium, semibold, wide, wideBold, mono, monoMedium;
 
@@ -82,9 +84,9 @@ final class Theme {
         if (body != null) {
             return;
         }
-        body = font(context, "barlow_regular", Typeface.DEFAULT);
-        medium = font(context, "barlow_medium", body);
-        semibold = font(context, "barlow_semibold", Typeface.DEFAULT_BOLD);
+        body = font(context, "ibm_plex_sans_regular", Typeface.DEFAULT);
+        medium = font(context, "ibm_plex_sans_medium", body);
+        semibold = font(context, "ibm_plex_sans_semibold", Typeface.DEFAULT_BOLD);
         wide = font(context, "barlow_semi_condensed_semibold", semibold);
         wideBold = font(context, "barlow_semi_condensed_bold", wide);
         mono = font(context, "jetbrains_mono_regular", Typeface.MONOSPACE);
@@ -112,33 +114,34 @@ final class Theme {
         view.setTypeface(body);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(HELP, sp));
         view.setTextColor(color);
+        view.setLineSpacing(0, 1.12f);
         return view;
     }
 
     /** a name: a setting's, a game's in a list. */
     static <T extends TextView> T name(T view, int sp) {
-        view.setTypeface(medium);
+        view.setTypeface(semibold);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(BODY, sp));
-        view.setTextColor(SNOW);
+        view.setTextColor(TEXT);
         return view;
     }
 
     /** titles and labels on controls: condensed capitals, like lettering on equipment. */
     static <T extends TextView> T wide(T view, int sp, boolean bold) {
         view.setTypeface(bold ? wideBold : wide);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(LABEL + 1, sp));
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(LABEL + 2, sp));
         view.setAllCaps(true);
-        view.setLetterSpacing(0.06f);
+        view.setLetterSpacing(0.08f);
         return view;
     }
 
     /** data: title IDs, versions, file names, section labels. */
     static <T extends TextView> T mono(T view, int sp, int color, boolean caps) {
-        view.setTypeface(sp <= LABEL ? monoMedium : mono);
+        view.setTypeface(sp <= LABEL + 1 ? monoMedium : mono);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(LABEL, sp));
         view.setTextColor(color);
         view.setAllCaps(caps);
-        view.setLetterSpacing(caps ? 0.1f : 0f);
+        view.setLetterSpacing(caps ? 0.1f : 0.02f);
         return view;
     }
 
@@ -153,193 +156,258 @@ final class Theme {
 
     static GradientDrawable outline(Context context, int fill, int stroke, float widthDp, float radiusDp) {
         GradientDrawable box = box(context, fill, radiusDp);
-        box.setStroke(dp(context, widthDp), stroke);
+        box.setStroke(Math.max(1, dp(context, widthDp)), stroke);
         return box;
     }
 
-    /** a stitched edge: white dashes, as on the pocket in the logo. */
-    static GradientDrawable stitched(Context context, int stroke, float radiusDp) {
-        GradientDrawable box = box(context, 0, radiusDp);
-        box.setStroke(dp(context, 1.5f), stroke, dp(context, 5), dp(context, 4));
-        return box;
+    /** no ring, one round the outside of the box, or one just inside its edge. */
+    static final int NO_RING = 0, RING_OUT = 1, RING_IN = 2;
+
+    /** a part's look in one state. */
+    static Drawable shape(Context context, int fill, int stroke, int ring, float roomDp, float radiusDp) {
+        return new Shape(context, fill, stroke, ring, roomDp, radiusDp, false);
     }
 
-    /** the lit cell: flame with a deeper lower edge, raised like a pressed rocker's other side. */
-    static Drawable lit(Context context) {
-        LayerDrawable cell = new LayerDrawable(new Drawable[] {box(context, DENIM, 2), box(context, FLAME, 2)});
-        cell.setLayerInset(1, 0, 0, 0, dp(context, 3));
-        return cell;
-    }
-
-    /** a cell in a frame: the frame lit ice when a pad lands on it. */
-    static Drawable framedCell(Context context) {
-        int pad = dp(context, 3);
-        LayerDrawable normal = new LayerDrawable(new Drawable[] {box(context, WELL, 4), box(context, SEAM, 2)});
-        normal.setLayerInset(1, pad, pad, pad, pad);
-        LayerDrawable focused = new LayerDrawable(new Drawable[] {box(context, ICE, 4), box(context, SEAM, 2)});
-        focused.setLayerInset(1, pad, pad, pad, pad);
-        LayerDrawable pressed = new LayerDrawable(new Drawable[] {box(context, WELL, 4), lit(context)});
-        pressed.setLayerInset(1, pad, pad, pad, pad);
+    /**
+     * a control on its own, a button: the hairline outline, filled when it's
+     * chosen or pressed, the focus ring round it, in the room kept for it.
+     */
+    static Drawable control(Context context) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, pressed);
-        states.addState(new int[] {android.R.attr.state_selected}, pressed);
-        states.addState(new int[] {android.R.attr.state_focused}, focused);
-        states.addState(new int[] {}, normal);
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, LIT_PRESSED, 0, NO_RING, ROOM, 8));
+        states.addState(new int[] {android.R.attr.state_selected, android.R.attr.state_focused}, shape(context, LIT, 0, RING_OUT, ROOM, 8));
+        states.addState(new int[] {android.R.attr.state_selected}, shape(context, LIT, 0, NO_RING, ROOM, 8));
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, 0, OUTLINE, RING_OUT, ROOM, 8));
+        states.addState(new int[] {}, shape(context, 0, OUTLINE, NO_RING, ROOM, 8));
         return states;
     }
 
-    /** a cell inside a frame another view draws: lit when chosen or pressed, ringed ice when focused. */
-    static Drawable cell(Context context) {
+    /** the page's main action, Play or Build: always filled. */
+    static Drawable primary(Context context) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, lit(context));
-        states.addState(new int[] {android.R.attr.state_selected}, lit(context));
-        states.addState(new int[] {android.R.attr.state_focused}, outline(context, SEAM, ICE, 2, 2));
-        states.addState(new int[] {}, box(context, SEAM, 2));
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, LIT_PRESSED, 0, NO_RING, ROOM, 8));
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, LIT, 0, RING_OUT, ROOM, 8));
+        states.addState(new int[] {}, shape(context, LIT, 0, NO_RING, ROOM, 8));
         return states;
     }
 
-    /** text that turns navy on a lit cell. */
-    static ColorStateList cellText() {
+    /** safety orange, for what needs you: outlined in it. */
+    static Drawable signal(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, 0x33FF6A2B, SIGNAL, NO_RING, ROOM, 6));
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, 0, SIGNAL, RING_OUT, ROOM, 6));
+        states.addState(new int[] {}, shape(context, 0, SIGNAL, NO_RING, ROOM, 6));
+        return states;
+    }
+
+    /**
+     * the frame of a group of cells, tabs or a choice: one outline, the cells
+     * split by hairlines. Its view clips the lit cell to the rounded corners.
+     */
+    static Drawable group(Context context) {
+        return outline(context, 0, OUTLINE, 1, 8);
+    }
+
+    /** the hairline between a group's cells. */
+    static Drawable divider(Context context) {
+        GradientDrawable line = new GradientDrawable();
+        line.setColor(OUTLINE);
+        line.setSize(Math.max(1, dp(context, 1)), 1);
+        return line;
+    }
+
+    /** a cell of a group: lit when chosen or pressed, the ring just inside its edges when focused. */
+    static Drawable segment(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, LIT_PRESSED, 0, NO_RING, 0, 0));
+        states.addState(new int[] {android.R.attr.state_selected, android.R.attr.state_focused}, shape(context, LIT, 0, RING_IN, 0, 6));
+        states.addState(new int[] {android.R.attr.state_selected}, shape(context, LIT, 0, NO_RING, 0, 0));
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, 0, 0, RING_IN, 0, 6));
+        states.addState(new int[] {}, new ColorDrawable(0));
+        return states;
+    }
+
+    /** a row that opens a page: a flat strip, ringed when the pad is on it. */
+    static Drawable row(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        Drawable ringed = shape(context, SURFACE, 0, RING_OUT, ROOM, 8);
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, CELL, 0, RING_OUT, ROOM, 8));
+        states.addState(new int[] {android.R.attr.state_focused}, ringed);
+        states.addState(new int[] {android.R.attr.state_selected}, ringed);
+        states.addState(new int[] {}, shape(context, SURFACE, 0, NO_RING, ROOM, 8));
+        return states;
+    }
+
+    /** a grid tile's ring: shown for the chosen game and while pressed. */
+    static Drawable tile(Context context, boolean chosen) {
+        StateListDrawable states = new StateListDrawable();
+        Drawable ring = shape(context, 0, 0, RING_OUT, ROOM, 7);
+        states.addState(new int[] {android.R.attr.state_pressed}, ring);
+        states.addState(new int[] {android.R.attr.state_selected}, ring);
+        states.addState(new int[] {}, chosen ? ring : new ColorDrawable(0));
+        return states;
+    }
+
+    /** the Add tile's dashed edge. */
+    static Drawable dashed(Context context, float radiusDp) {
+        return new Shape(context, 0, OUTLINE, NO_RING, 0, radiusDp, true);
+    }
+
+    /** text on a control: dark on lit, quiet when it can't be used. */
+    static ColorStateList onControl() {
         return new ColorStateList(new int[][] {
             {android.R.attr.state_pressed}, {android.R.attr.state_selected}, {-android.R.attr.state_enabled}, {}},
-            new int[] {NAVY, NAVY, MIST, SNOW});
+            new int[] {ON_LIT, ON_LIT, QUIET, TEXT});
     }
 
-    /** quiet text that turns navy on a lit cell: unchosen tabs and choices. */
-    static ColorStateList quietCellText() {
+    /** quiet text that turns dark on lit: unchosen tabs and choices. */
+    static ColorStateList quietOnControl() {
         return new ColorStateList(new int[][] {
             {android.R.attr.state_pressed}, {android.R.attr.state_selected}, {}},
-            new int[] {NAVY, NAVY, MIST});
+            new int[] {ON_LIT, ON_LIT, QUIET});
     }
 
-    /** a row or tile's highlight: nothing, a surface ringed ice when focused or pressed. */
-    static Drawable highlight(Context context, int normal) {
-        Drawable lit = outline(context, POCKET, ICE, 2, 4);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, lit);
-        states.addState(new int[] {android.R.attr.state_focused}, lit);
-        states.addState(new int[] {android.R.attr.state_selected}, lit);
-        states.addState(new int[] {}, box(context, normal, 4));
-        return states;
+    /**
+     * a controller button's glyph: a circle for A, B, X and Y, a rounded
+     * plate for L, R and Start. Filled for the main action in a hint.
+     */
+    static TextView glyph(Context context, String key, boolean filled, int color) {
+        TextView glyph = new TextView(context);
+        glyph.setTypeface(monoMedium != null ? Typeface.create(monoMedium, Typeface.BOLD) : Typeface.MONOSPACE);
+        glyph.setTextSize(TypedValue.COMPLEX_UNIT_SP, LABEL);
+        glyph.setIncludeFontPadding(false);
+        glyph.setGravity(Gravity.CENTER);
+        glyph.setText(key.toUpperCase(java.util.Locale.ROOT));
+        int size = dp(context, 20);
+        boolean round = key.length() == 1;
+        GradientDrawable edge = new GradientDrawable();
+        edge.setCornerRadius(round ? size / 2f : dp(context, 5));
+        if (filled) {
+            edge.setColor(color);
+            glyph.setTextColor(color == TEXT || color == LIT ? ON_LIT : BG);
+        } else {
+            edge.setStroke(Math.max(1, dp(context, 1.5f)), color);
+            glyph.setTextColor(color);
+        }
+        glyph.setBackground(edge);
+        glyph.setMinWidth(size);
+        glyph.setMinimumWidth(size);
+        glyph.setHeight(size);
+        glyph.setPadding(round ? 0 : dp(context, 5), 0, round ? 0 : dp(context, 5), 0);
+        return glyph;
     }
 
-    /** a small key glyph block, as on the split buttons: A, Y, L, R. */
-    static TextView key(Context context, String letter, boolean primary) {
-        TextView key = new TextView(context);
-        mono(key, LABEL + 1, primary ? FLAME : MIST, false);
-        key.setText(letter);
-        key.setGravity(android.view.Gravity.CENTER);
-        key.setBackground(box(context, SEAM, 2));
-        key.setDuplicateParentStateEnabled(false);
-        return key;
-    }
-
-    /** a tick box: flame when ticked, the label in Barlow. */
+    /** a tick box, lit when ticked. */
     static void check(android.widget.CompoundButton box, int color, int sp) {
         box.setTypeface(body);
-        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(BODY, sp));
+        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(HELP, sp));
         box.setTextColor(color);
-        box.setButtonTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {FLAME, MIST}));
+        box.setButtonTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {LIT, OUTLINE}));
     }
 
-    /** a progress bar: flame on a seam track. */
+    /** a progress bar: lit on a cell's grey. */
     static void bar(android.widget.ProgressBar bar) {
-        bar.setProgressTintList(ColorStateList.valueOf(FLAME));
-        bar.setProgressBackgroundTintList(ColorStateList.valueOf(SEAM));
-        bar.setIndeterminateTintList(ColorStateList.valueOf(FLAME));
+        bar.setProgressTintList(ColorStateList.valueOf(LIT));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(CELL));
+        bar.setIndeterminateTintList(ColorStateList.valueOf(LIT));
     }
 
-    // ---- surfaces
+    // ---- icons
 
-    private static Bitmap grain;
+    /** the largest whole multiple of a 48 pixel icon in a space, never under one. */
+    static int iconPixels(int space) {
+        return Math.max(48, space / 48 * 48);
+    }
 
-    /** the background: night, a faint drafting grid and a little film grain. */
-    static Drawable background(Context context, int color) {
-        if (grain == null) {
-            int id = context.getResources().getIdentifier("pn_grain", "drawable", context.getPackageName());
-            if (id != 0) {
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inScaled = false;
-                grain = BitmapFactory.decodeResource(context.getResources(), id, options);
-            }
+    /** a game's icon drawn pixel for pixel, for sizes that are whole multiples of it. */
+    static Drawable crisp(Context context, Bitmap icon) {
+        BitmapDrawable drawable = new BitmapDrawable(context.getResources(), icon);
+        drawable.setFilterBitmap(false);
+        return drawable;
+    }
+
+    /**
+     * a panel's background lit by a game's icon: the icon squeezed to a few
+     * pixels and stretched, smooth, faint over the panel's grey.
+     */
+    static Drawable glow(Context context, Bitmap icon) {
+        if (icon == null) {
+            return new ColorDrawable(PANEL);
         }
-        return new Paper(color, dp(context, 24), grain);
+        BitmapDrawable wash = new BitmapDrawable(context.getResources(), Bitmap.createScaledBitmap(icon, 4, 4, true));
+        wash.setFilterBitmap(true);
+        wash.setAlpha(46);
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00101215, 0xCC101215});
+        return new LayerDrawable(new Drawable[] {new ColorDrawable(PANEL), wash, shade});
     }
 
-    /** the information panel's crop marks, the corners of a drawing. */
-    static Drawable cropMarks(Context context) {
-        return new CropMarks(dp(context, 6), dp(context, 12), Math.max(1, dp(context, 1)));
+    /** the background. */
+    static Drawable background() {
+        return new ColorDrawable(BG);
     }
 
-    private static final class Paper extends Drawable {
-        private final int color, step;
-        private final Paint fill = new Paint(), line = new Paint(), noise = new Paint();
+    /**
+     * one state of a part: a fill, a hairline, and the focus ring outside the
+     * box, in the room kept round it, or just inside its edge with a dark gap.
+     */
+    private static final class Shape extends Drawable {
+        private final int fill, stroke, ring;
+        private final float room, radius, line, ringWidth, gap;
+        private final DashPathEffect dashes;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
 
-        Paper(int color, int step, Bitmap grain) {
-            this.color = color;
-            this.step = Math.max(8, step);
-            line.setColor(0x0F9ADBFE);
-            line.setStrokeWidth(1);
-            fill.setColor(color);
-            if (grain != null) {
-                noise.setShader(new BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
-                noise.setAlpha(26);
-                noise.setBlendMode(BlendMode.SCREEN);
-            }
+        Shape(Context context, int fill, int stroke, int ring, float roomDp, float radiusDp, boolean dashed) {
+            this.fill = fill;
+            this.stroke = stroke;
+            this.ring = ring;
+            this.room = dp(context, roomDp);
+            this.radius = dp(context, radiusDp);
+            this.line = Math.max(1, dp(context, 1));
+            this.ringWidth = Math.max(2, dp(context, 2));
+            this.gap = Math.max(1, dp(context, 2));
+            this.dashes = dashed ? new DashPathEffect(new float[] {dp(context, 5), dp(context, 4)}, 0) : null;
         }
 
         @Override
         public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            canvas.drawRect(b, fill);
-            for (int x = b.left; x < b.right; x += step) {
-                canvas.drawLine(x, b.top, x, b.bottom, line);
+            rect.set(getBounds());
+            rect.inset(room, room);
+            if (fill != 0) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(fill);
+                canvas.drawRoundRect(rect, radius, radius, paint);
             }
-            for (int y = b.top; y < b.bottom; y += step) {
-                canvas.drawLine(b.left, y, b.right, y, line);
+            paint.setStyle(Paint.Style.STROKE);
+            if (stroke != 0) {
+                paint.setColor(stroke);
+                paint.setStrokeWidth(line);
+                paint.setPathEffect(dashes);
+                RectF edge = new RectF(rect);
+                edge.inset(line / 2, line / 2);
+                canvas.drawRoundRect(edge, radius, radius, paint);
             }
-            if (noise.getShader() != null) {
-                canvas.drawRect(b, noise);
+            paint.setPathEffect(null);
+            if (ring == RING_OUT) {
+                paint.setColor(FOCUS);
+                paint.setStrokeWidth(ringWidth);
+                RectF out = new RectF(rect);
+                float by = gap + ringWidth / 2;
+                out.inset(-by, -by);
+                canvas.drawRoundRect(out, radius + by, radius + by, paint);
+            } else if (ring == RING_IN) {
+                paint.setStrokeWidth(ringWidth);
+                RectF in = new RectF(rect);
+                in.inset(ringWidth / 2, ringWidth / 2);
+                if (fill != 0) {
+                    // a dark edge between a lit cell and the ring
+                    paint.setColor(BG);
+                    canvas.drawRoundRect(in, radius, radius, paint);
+                    in.inset(ringWidth, ringWidth);
+                }
+                paint.setColor(FOCUS);
+                canvas.drawRoundRect(in, radius, radius, paint);
             }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter filter) {
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.OPAQUE;
-        }
-    }
-
-    private static final class CropMarks extends Drawable {
-        private final int inset, length;
-        private final Paint paint = new Paint();
-
-        CropMarks(int inset, int length, int width) {
-            this.inset = inset;
-            this.length = length;
-            paint.setColor(0x809ADBFE);
-            paint.setStrokeWidth(width);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            float l = b.left + inset, t = b.top + inset, r = b.right - inset, d = b.bottom - inset;
-            canvas.drawLine(l, t, l + length, t, paint);
-            canvas.drawLine(l, t, l, t + length, paint);
-            canvas.drawLine(r, t, r - length, t, paint);
-            canvas.drawLine(r, t, r, t + length, paint);
-            canvas.drawLine(l, d, l + length, d, paint);
-            canvas.drawLine(l, d, l, d - length, paint);
-            canvas.drawLine(r, d, r - length, d, paint);
-            canvas.drawLine(r, d, r, d - length, paint);
         }
 
         @Override
