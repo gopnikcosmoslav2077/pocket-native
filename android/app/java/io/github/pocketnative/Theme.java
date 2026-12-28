@@ -103,6 +103,22 @@ final class Theme {
         }
     }
 
+    static Typeface reading() {
+        return body;
+    }
+
+    static Typeface strong() {
+        return semibold;
+    }
+
+    static Typeface heading() {
+        return wideBold;
+    }
+
+    static Typeface data() {
+        return monoMedium;
+    }
+
     static int dp(Context context, float value) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
     }
@@ -238,6 +254,93 @@ final class Theme {
         return states;
     }
 
+    /** a card to tick or open: a flat surface, edged and tinted once ticked. */
+    static Drawable card(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_pressed}, shape(context, CELL, LIT, NO_RING, ROOM, 10));
+        states.addState(new int[] {android.R.attr.state_selected, android.R.attr.state_focused}, shape(context, 0xFF14283B, LIT, RING_OUT, ROOM, 10));
+        states.addState(new int[] {android.R.attr.state_selected}, shape(context, 0xFF14283B, LIT, NO_RING, ROOM, 10));
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, SURFACE, 0, RING_OUT, ROOM, 10));
+        states.addState(new int[] {}, shape(context, SURFACE, 0, NO_RING, ROOM, 10));
+        return states;
+    }
+
+    /** what a slider's bars stand in. */
+    static Drawable track(Context context) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_focused}, shape(context, SURFACE, 0, RING_OUT, ROOM, 8));
+        states.addState(new int[] {}, shape(context, SURFACE, 0, NO_RING, ROOM, 8));
+        return states;
+    }
+
+    /** one of Scene's pictograms, dark on a lit control, else the colour given. */
+    static Drawable pictogram(Context context, String kind, float sizeDp, int color) {
+        return new Pictogram(kind, dp(context, sizeDp), color);
+    }
+
+    private static final class Pictogram extends Drawable {
+        private final String kind;
+        private final int size, color;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int ink;
+
+        Pictogram(String kind, int size, int color) {
+            this.kind = kind;
+            this.size = size;
+            this.color = color;
+            ink = color;
+        }
+
+        @Override
+        public boolean isStateful() {
+            return true;
+        }
+
+        @Override
+        protected boolean onStateChange(int[] state) {
+            int to = color;
+            for (int each : state) {
+                if (each == android.R.attr.state_selected || each == android.R.attr.state_pressed) {
+                    to = ON_LIT;
+                }
+            }
+            if (to == ink) {
+                return false;
+            }
+            ink = to;
+            invalidateSelf();
+            return true;
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return size;
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return size;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Scene.pictogram(canvas, paint, kind, getBounds().left, getBounds().top, size, ink);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
     /** a grid tile's ring: shown for the chosen game and while pressed. */
     static Drawable tile(Context context, boolean chosen) {
         StateListDrawable states = new StateListDrawable();
@@ -314,31 +417,11 @@ final class Theme {
 
     // ---- icons
 
-    /** the largest whole multiple of a 48 pixel icon in a space, never under one. */
-    static int iconPixels(int space) {
-        return Math.max(48, space / 48 * 48);
-    }
-
     /** a game's icon drawn pixel for pixel, for sizes that are whole multiples of it. */
     static Drawable crisp(Context context, Bitmap icon) {
         BitmapDrawable drawable = new BitmapDrawable(context.getResources(), icon);
         drawable.setFilterBitmap(false);
         return drawable;
-    }
-
-    /**
-     * a panel's background lit by a game's icon: the icon squeezed to a few
-     * pixels and stretched, smooth, faint over the panel's grey.
-     */
-    static Drawable glow(Context context, Bitmap icon) {
-        if (icon == null) {
-            return new ColorDrawable(PANEL);
-        }
-        BitmapDrawable wash = new BitmapDrawable(context.getResources(), Bitmap.createScaledBitmap(icon, 4, 4, true));
-        wash.setFilterBitmap(true);
-        wash.setAlpha(46);
-        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00101215, 0xCC101215});
-        return new LayerDrawable(new Drawable[] {new ColorDrawable(PANEL), wash, shade});
     }
 
     /** the background. */
