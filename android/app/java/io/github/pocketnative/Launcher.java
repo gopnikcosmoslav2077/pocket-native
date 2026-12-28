@@ -110,7 +110,14 @@ public final class Launcher extends Activity {
     /** what the deck says while there are no games. */
     private String emptyText = "";
     private int tab = GAMES;
-    private Button[] tabs;
+    /** the tabs along the foot, and the pages they open side by side: the games', Build's, Settings'. */
+    private TabBar tabs;
+    private FrameLayout body, gamesHolder;
+    private View[] pages;
+    /** the going from tab to tab, for all that moves with it. */
+    private Glide glide;
+    /** a tab gone to past the one between: that one is left out, the two are side by side. */
+    private int skipFrom = -1, skipTo = -1;
     /** in the bar while a newer release is out. */
     private Button updateBar;
     /** that release's version, found as the launcher opened. */
@@ -126,8 +133,8 @@ public final class Launcher extends Activity {
     /**
      * the screen as a 3DS's two: the deck, what the controls are about, on the
      * other display while the launcher is up, else beside the controls on a
-     * wide screen or over them on a narrow one; and the controls, the tabs over
-     * the page.
+     * wide screen or over them on a narrow one; and the controls, the page over
+     * the tabs.
      */
     private LinearLayout root, controls;
     private FrameLayout deckHolder;
@@ -158,25 +165,6 @@ public final class Launcher extends Activity {
         controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
 
-        // the tabs in one outline, between the shoulder buttons that step through them
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        tabs = new Button[] {
-            segment("Games", v -> {
-                shownGame = null;
-                showTab(GAMES);
-                refresh();
-            }),
-            segment("Build", v -> buildGames()),
-            segment("Settings", v -> showSettings(null)),
-        };
-        bar.addView(Theme.glyph(this, "L", false, Theme.QUIET), glyphParams(0, 8));
-        LinearLayout group = group();
-        for (Button button : tabs) {
-            group.addView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        }
-        bar.addView(group, new LinearLayout.LayoutParams(0, dp(40), 1));
         updateBar = new Button(this);
         Theme.mono(updateBar, Theme.LABEL, Theme.SIGNAL, true);
         updateBar.setText("Update");
@@ -186,22 +174,17 @@ public final class Launcher extends Activity {
         updateBar.setStateListAnimator(null);
         updateBar.setMinHeight(0);
         updateBar.setMinimumHeight(0);
-        updateBar.setPadding(dp(14), 0, dp(14), 0);
-        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
-        updateParams.setMargins(dp(4), 0, 0, 0);
-        bar.addView(updateBar, updateParams);
-        bar.addView(Theme.glyph(this, "R", false, Theme.QUIET), glyphParams(8, 0));
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        barParams.setMargins(dp(10), dp(8), dp(10), dp(2));
-        controls.addView(bar, barParams);
-
-        FrameLayout body = new FrameLayout(this);
+        updateBar.setPadding(dp(12), 0, dp(12), 0);
+        body = new FrameLayout(this);
+        body.setPadding(0, dp(6), 0, 0);
+        gamesHolder = new FrameLayout(this);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         gamesPage = page;
-        body.addView(page);
+        gamesHolder.addView(page);
         gamePage = scroller();
-        body.addView(gamePage);
+        gamesHolder.addView(gamePage);
+        body.addView(gamesHolder);
         buildPage = scroller();
         buildTab = new LinearLayout(this);
         buildTab.setOrientation(LinearLayout.VERTICAL);
@@ -214,6 +197,20 @@ public final class Launcher extends Activity {
         settingsPage = scroller();
         body.addView(settingsPage);
         controls.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        pages = new View[] {gamesHolder, buildTab, settingsPage};
+        glide = new Glide(GAMES, this::place);
+        body.addOnLayoutChangeListener((view, l, t, r, b, wasL, wasT, wasR, wasB) -> {
+            if (r - l != wasR - wasL) {
+                place(glide.at(), glide.going());
+            }
+        });
+        // the tabs along the foot, an update's button after them
+        tabs = new TabBar(this, new String[] {"Games", "Build", "Settings"}, this::openTab);
+        LinearLayout foot = new LinearLayout(this);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.addView(tabs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        foot.addView(updateBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
+        controls.addView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
         root.addView(deckHolder);
         root.addView(controls);
 
@@ -240,12 +237,6 @@ public final class Launcher extends Activity {
         view.setScrollBarSize(dp(4));
         view.setVerticalScrollbarThumbDrawable(Theme.box(this, Theme.OUTLINE, 2));
         return view;
-    }
-
-    private LinearLayout.LayoutParams glyphParams(int left, int right) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20));
-        params.setMargins(dp(left), 0, dp(right), 0);
-        return params;
     }
 
     // ---- the deck
@@ -323,6 +314,7 @@ public final class Launcher extends Activity {
         }
         deckScreen = screen;
         deck = shown;
+        place(glide.at(), glide.going());
         arrange();
         updateDeck();
         redrawForDeck();
@@ -336,6 +328,7 @@ public final class Launcher extends Activity {
         deckScreen.dismiss();
         deckScreen = null;
         deck = new Deck(this);
+        place(glide.at(), glide.going());
         deckHolder.removeAllViews();
         deckHolder.addView(deck);
         arrange();
@@ -463,6 +456,10 @@ public final class Launcher extends Activity {
 
     /** the D-pad moved, or a control was touched: the deck shows what it's on. */
     private void focusOn(View view) {
+        if (view != null && !within(view, pages[tab])) {
+            // a page on its way out, or the tabs: nothing of this page's
+            return;
+        }
         Story found = null;
         View on = null;
         for (View at = view; at != null && found == null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
@@ -542,7 +539,7 @@ public final class Launcher extends Activity {
 
     private void updateDeck() {
         if (deck != null) {
-            deck.show(picture());
+            deck.show(tab, picture());
             deckDrawn = android.os.SystemClock.uptimeMillis();
         }
     }
@@ -895,21 +892,103 @@ public final class Launcher extends Activity {
         return word.isEmpty() ? word : Character.toUpperCase(word.charAt(0)) + word.substring(1);
     }
 
-    /** a bar's page shown, the others hidden, its button lit. */
+    /** a tab by its place on the bar; one past either end is the other end's. */
+    private void openTab(int which) {
+        which = (which + pages.length) % pages.length;
+        if (which == GAMES) {
+            shownGame = null;
+            showTab(GAMES);
+            refresh();
+        } else if (which == BUILD) {
+            buildGames();
+        } else if (tab != SETTINGS || category != null) {
+            showSettings(null);
+        }
+    }
+
+    /** a tab's page opened: the glass on the bar, the pages and the deck go to it together. */
     private void showTab(int which) {
+        boolean inGame = gamePage.getVisibility() == View.VISIBLE, toGame = shownGame != null;
+        boolean fresh = body.getWidth() == 0;
         if (which != tab) {
             focused = null;
+            boolean far = !glide.going() && Math.abs(which - tab) > 1;
+            if (far) {
+                skipFrom = tab;
+                skipTo = which;
+            } else if (which != skipFrom && which != skipTo) {
+                skipFrom = skipTo = -1;
+            }
+        }
+        if (which == GAMES) {
+            gamesPage.setVisibility(toGame ? View.GONE : View.VISIBLE);
+            gamePage.setVisibility(toGame ? View.VISIBLE : View.GONE);
+            if (tab == GAMES && inGame != toGame && !fresh) {
+                enter(toGame ? gamePage : gamesPage, toGame ? 1 : -1);
+            }
         }
         tab = which;
-        for (int i = 0; i < tabs.length; i++) {
-            tabs[i].setSelected(i == which);
-        }
-        gamesPage.setVisibility(which == GAMES && shownGame == null ? View.VISIBLE : View.GONE);
-        gamePage.setVisibility(which == GAMES && shownGame != null ? View.VISIBLE : View.GONE);
-        buildTab.setVisibility(which == BUILD ? View.VISIBLE : View.GONE);
-        settingsPage.setVisibility(which == SETTINGS ? View.VISIBLE : View.GONE);
+        tabs.open(which);
         arrange();
         updateDeck();
+        glide.go(which, !fresh);
+        place(glide.at(), glide.going());
+        // the D-pad goes along to the page, once it's filled
+        body.post(() -> {
+            View on = getCurrentFocus();
+            if (!body.isInTouchMode() && on != tabs && on != updateBar && !within(on, pages[tab])) {
+                pages[tab].requestFocus();
+            }
+        });
+    }
+
+    /** all that moves with the tabs, put where they're at. */
+    private void place(float at, boolean going) {
+        if (!going) {
+            skipFrom = skipTo = -1;
+        }
+        float[] off = new float[pages.length];
+        for (int i = 0; i < pages.length; i++) {
+            off[i] = i - at;
+            if (skipTo >= 0) {
+                float along = (at - skipFrom) / (skipTo - skipFrom);
+                int way = Integer.signum(skipTo - skipFrom);
+                off[i] = i == skipFrom ? -way * along : i == skipTo ? way * (1 - along) : 9;
+            }
+            boolean seen = Math.abs(off[i]) < 1 || i == tab;
+            // drawn once and moved whole, while it's moving
+            int layer = going && seen ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+            if (pages[i].getLayerType() != layer) {
+                pages[i].setLayerType(layer, null);
+            }
+            pages[i].setTranslationX(off[i] * body.getWidth());
+            int show = seen ? View.VISIBLE : View.INVISIBLE;
+            if (pages[i].getVisibility() != show) {
+                pages[i].setVisibility(show);
+            }
+        }
+        tabs.place(at);
+        deck.place(off, going);
+    }
+
+    /** a page within a tab coming in, from the right going into it, from the left coming back. */
+    private void enter(View page, int way) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            return;
+        }
+        page.animate().cancel();
+        page.setTranslationX(way * dp(72));
+        page.setAlpha(0);
+        page.animate().translationX(0).alpha(1).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).withLayer();
+    }
+
+    private static boolean within(View view, View page) {
+        for (View at = view; at != null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
+            if (at == page) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** a game from a shortcut on the home screen, its folder in the extra. */
@@ -1167,8 +1246,7 @@ public final class Launcher extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
         if (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_L1 || keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1) {
-            int next = (tab + (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : tabs.length - 1)) % tabs.length;
-            tabs[next].performClick();
+            openTab(tab + (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : -1));
             return true;
         }
         // A on the grid, where the handheld doesn't already send it as the confirm key
@@ -1796,6 +1874,7 @@ public final class Launcher extends Activity {
     /** a game's page in the list's place: its first, or its "advanced", "buttons" or "cheats". */
     private void showGame(File game, String part) {
         int y = tab == GAMES && game.equals(shownGame) && java.util.Objects.equals(part, gamePart) ? gamePage.getScrollY() : 0;
+        boolean turned = tab == GAMES && game.equals(shownGame) && !java.util.Objects.equals(part, gamePart);
         shownGame = game;
         gamePart = part;
         newPage();
@@ -1813,6 +1892,9 @@ public final class Launcher extends Activity {
         tellOnDeck(page);
         gamePage.removeAllViews();
         gamePage.addView(page);
+        if (turned) {
+            enter(page, part == null ? -1 : 1);
+        }
         updateDeck();
         gamePage.post(() -> gamePage.scrollTo(0, y));
     }
@@ -5004,6 +5086,8 @@ public final class Launcher extends Activity {
                 shown = each;
             }
         }
+        int deep = category == null ? 0 : KEYBOARD.equals(category) ? 2 : 1, into = shown == null ? 0 : KEYBOARD.equals(name) ? 2 : 1;
+        boolean turned = tab == SETTINGS && deep != into;
         category = shown == null ? null : name;
         newPage();
         showTab(SETTINGS);
@@ -5018,6 +5102,9 @@ public final class Launcher extends Activity {
         tellOnDeck(page);
         settingsPage.removeAllViews();
         settingsPage.addView(page);
+        if (turned) {
+            enter(page, into > deep ? 1 : -1);
+        }
         updateDeck();
         settingsPage.post(() -> settingsPage.scrollTo(0, y));
     }

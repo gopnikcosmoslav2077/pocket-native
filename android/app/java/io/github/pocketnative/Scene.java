@@ -1450,6 +1450,121 @@ final class Scene {
         }
     }
 
+    // ---- the tabs
+
+    /** the room L and R have at the tab bar's ends, in dp. */
+    static final float TAB_END = 42;
+
+    /**
+     * the tab bar, u pixels to a dp: the names, small, and the open one's pane
+     * of glass, a folder's tab hanging from the page over it, at so many tabs
+     * from the first. What it lies over shows through, brighter.
+     */
+    static void tabs(Canvas c, Paint p, Typeface face, Typeface keys, String[] names, float at, boolean focused, float w, float h, float u, float type) {
+        p.setAntiAlias(true);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, 0, w, 0, 0xFF14243C, 0xFF1C1E3A, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(new LinearGradient(0, 0, 0, h, 0x66000000, 0x00000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(null);
+        float end = TAB_END * u, each = (w - 2 * end) / names.length;
+        float left = end + at * each + 3 * u, right = left + each - 6 * u, low = h - 5 * u, round = 11 * u, foot = 9 * u;
+
+        // the pane: flared where it leaves the page, round at its foot
+        Path pane = new Path();
+        pane.moveTo(left - foot, 0);
+        pane.quadTo(left, 0, left, foot);
+        pane.lineTo(left, low - round);
+        pane.quadTo(left, low, left + round, low);
+        pane.lineTo(right - round, low);
+        pane.quadTo(right, low, right, low - round);
+        pane.lineTo(right, foot);
+        pane.quadTo(right, 0, right + foot, 0);
+        Path glass = new Path();
+        glass.moveTo(left - foot, 0);
+        glass.quadTo(left, 0, left, foot);
+        glass.lineTo(left, low - round);
+        glass.quadTo(left, low, left + round, low);
+        glass.lineTo(right - round, low);
+        glass.quadTo(right, low, right, low - round);
+        glass.lineTo(right, foot);
+        glass.quadTo(right, 0, right + foot, 0);
+        glass.close();
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, 0, 0, low, 0x2EBFDCFF, 0x5C6FB4FF, Shader.TileMode.CLAMP));
+        c.drawPath(glass, p);
+        p.setShader(null);
+        // light across it, falling the same way wherever it goes: it moves over the glass as the glass moves
+        c.save();
+        c.clipPath(glass);
+        float over = left + (right - left) * (0.72f - 0.22f * at);
+        for (int i = 0; i < 2; i++) {
+            float from = over + i * 26 * u, wide = (i == 0 ? 17 : 5) * u;
+            Path ray = new Path();
+            ray.moveTo(from, 0);
+            ray.lineTo(from + wide, 0);
+            ray.lineTo(from + wide - 16 * u, h);
+            ray.lineTo(from - 16 * u, h);
+            ray.close();
+            p.setColor(0x1CFFFFFF);
+            c.drawPath(ray, p);
+        }
+        c.restore();
+
+        // the names, under the glass: as bright as it's near them
+        p.setTypeface(face);
+        p.setTextSize(type);
+        p.setLetterSpacing(0.1f);
+        for (int i = 0; i < names.length; i++) {
+            float near = Math.max(0, 1 - Math.abs(at - i));
+            String name = names[i].toUpperCase(java.util.Locale.ROOT);
+            p.setColor(blend(0xFF97A2B6, 0xFFFFFFFF, near));
+            c.drawText(name, end + (i + 0.5f) * each - p.measureText(name) / 2, low / 2 + type * 0.37f, p);
+        }
+
+        // the page's edge, open where the glass hangs from it, and the glass's own
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1, u));
+        p.setColor(0xFF4A5B78);
+        c.drawLine(0, 0.5f * u, left - foot, 0.5f * u, p);
+        c.drawLine(right + foot, 0.5f * u, w, 0.5f * u, p);
+        p.setShader(new LinearGradient(0, 0, 0, low, 0xFF4A5B78, 0xE6CFE6FF, Shader.TileMode.CLAMP));
+        p.setStrokeWidth(Math.max(1, 1.2f * u));
+        c.drawPath(pane, p);
+        p.setShader(null);
+        if (focused) {
+            p.setColor(Theme.FOCUS);
+            p.setStrokeWidth(2 * u);
+            c.drawRoundRect(new RectF(left + 4 * u, 4 * u, right - 4 * u, low - 4 * u), 8 * u, 8 * u, p);
+        }
+
+        // L and R
+        p.setLetterSpacing(0);
+        p.setTypeface(keys);
+        for (int i = 0; i < 2; i++) {
+            float x = i == 0 ? 11 * u : w - 29 * u, y = low / 2 - 8.5f * u;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.4f * u);
+            p.setColor(0xFF97A2B6);
+            c.drawRoundRect(new RectF(x, y, x + 18 * u, y + 17 * u), 5 * u, 5 * u, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setTextSize(10.5f * u);
+            String key = i == 0 ? "L" : "R";
+            c.drawText(key, x + 9 * u - p.measureText(key) / 2, y + 12.3f * u, p);
+        }
+    }
+
+    private static int blend(int from, int to, float along) {
+        int out = 0;
+        for (int part = 0; part < 32; part += 8) {
+            int a = from >>> part & 0xFF, b = to >>> part & 0xFF;
+            out |= Math.round(a + (b - a) * along) << part;
+        }
+        return out;
+    }
+
     // ---- pictograms, for the controls
 
     /** a small drawing of what a control is about, in a square; "4:3" and the like as that shape. */
