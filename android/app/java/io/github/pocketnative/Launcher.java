@@ -571,12 +571,12 @@ public final class Launcher extends Activity {
         m.swapped = "true".equals(setting("swapped", "false"));
         m.smooth = !"false".equals(setting("smooth", "true"));
         m.touch = !"false".equals(setting("touch_controls", "true"));
-        m.solid = (int) number(setting("touch_solid", "20"), 20);
-        m.resolution = number(setting("resolution", "1.0"), 1);
+        m.solid = (int) figure(setting("touch_solid", "20"), 20);
+        m.resolution = figure(setting("resolution", "1.0"), 1);
         return m;
     }
 
-    private static float number(String raw, float fallback) {
+    private static float figure(String raw, float fallback) {
         try {
             return Float.parseFloat(raw);
         } catch (NumberFormatException error) {
@@ -4997,7 +4997,7 @@ public final class Launcher extends Activity {
 
     /** Settings' pages as four tiles, each with what's set on it now. */
     private void settingsTiles(LinearLayout page) {
-        float resolution = number(setting("resolution", "1.0"), 1);
+        float resolution = figure(setting("resolution", "1.0"), 1);
         int aspect = java.util.Arrays.asList(ASPECTS).indexOf(word("aspect", "Original"));
         long free = volumes().isEmpty() ? 0 : volumes().get(0).getUsableSpace();
         String[] now = {
